@@ -21,6 +21,7 @@
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/mm.h>
+#include <linux/soc/qcom/a52_lastkmsg.h>
 
 #include "internal.h"
 #include "ram_internal.h"
@@ -726,6 +727,10 @@ static int ramoops_probe(struct platform_device *pdev)
 	size_t dump_mem_sz;
 	phys_addr_t paddr;
 	int err = -EINVAL;
+
+	/* leave the log of a run that died for the vendor kernel */
+	if (a52_prev_boot_died())
+		return -ENODEV;
 
 	/*
 	 * Only a single ramoops area allowed at a time, so fail extra
