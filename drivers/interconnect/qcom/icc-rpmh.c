@@ -361,6 +361,10 @@ static struct regmap *qcom_icc_rpmh_map(struct platform_device *pdev,
 	struct resource *res;
 	struct device *dev = &pdev->dev;
 
+	/* only needed for QoS, which upstream style descriptions do not have */
+	if (!desc->config)
+		return NULL;
+
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	if (!res)
 		return NULL;
@@ -402,6 +406,10 @@ static int qcom_icc_init_disabled_parts(struct qcom_icc_provider *qp)
 	desc = of_device_get_match_data(qp->dev);
 	if (!desc)
 		return -EINVAL;
+
+	/* upstream style description: one unnamed voter, nothing to disable */
+	if (!desc->voters)
+		return 0;
 
 	for (i = 0; i < qp->num_bcms; i++) {
 		bcm = qp->bcms[i];
@@ -483,7 +491,7 @@ int qcom_icc_rpmh_probe(struct platform_device *pdev)
 
 	if (!qp->stub) {
 		qp->num_bcms = desc->num_bcms;
-		qp->num_voters = desc->num_voters;
+		qp->num_voters = desc->voters ? desc->num_voters : 1;
 
 		qp->voters = devm_kcalloc(&pdev->dev, qp->num_voters,
 					  sizeof(*qp->voters), GFP_KERNEL);
@@ -495,7 +503,13 @@ int qcom_icc_rpmh_probe(struct platform_device *pdev)
 		if (ret)
 			return ret;
 
-		for (i = 0; i < qp->num_voters; i++) {
+		if (!desc->voters) {
+			qp->voters[0] = of_bcm_voter_get(qp->dev, NULL);
+			if (IS_ERR(qp->voters[0]))
+				return PTR_ERR(qp->voters[0]);
+		}
+
+		for (i = 0; desc->voters && i < qp->num_voters; i++) {
 			if (desc->voters[i] && !is_voter_disabled(qp->dev, desc->voters[i])) {
 				qp->voters[i] = of_bcm_voter_get(qp->dev, desc->voters[i]);
 				if (IS_ERR(qp->voters[i]))
