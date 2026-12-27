@@ -38,7 +38,18 @@
 #endif
 #include <linux/nvmem-consumer.h>
 //bsp.storage.ufs 2021.10.14 add for /proc/devinfo/ufs
+#if IS_ENABLED(CONFIG_OPLUS_QCOM_UFS_DRIVER)
 #include <soc/oplus/ufs-oplus-dbg.h>
+#else
+#include <ufs/ufshcd.h>
+static inline void ufs_active_time_get(struct ufs_hba *hba) { }
+static inline void ufs_sleep_time_get(struct ufs_hba *hba) { }
+static inline void recordSignalerr(struct ufs_hba *hba, unsigned int val,
+				   enum ufs_event_type evt) { }
+static inline void ufs_init_oplus_dbg(struct ufs_hba *hba) { }
+static inline void ufs_remove_oplus_dbg(void) { }
+static inline void ufs_oplus_init_sdev(struct scsi_device *sdev) { }
+#endif
 
 #include <soc/qcom/ice.h>
 
@@ -1112,6 +1123,16 @@ static int ufs_qcom_phy_power_off(struct ufs_hba *hba)
 	return ret;
 }
 
+/*
+ * The upstream QMP PHY driver does the whole initialisation when it is powered
+ * on, and loses the link when it is powered off.
+ */
+#define UFS_PHY_UPSTREAM	(!IS_ENABLED(CONFIG_PHY_QCOM_UFS))
+
+static bool ufs_no_lpm;
+module_param(ufs_no_lpm, bool, 0444);
+MODULE_PARM_DESC(ufs_no_lpm, "keep the link and its clocks on");
+
 static int ufs_qcom_power_up_sequence(struct ufs_hba *hba)
 {
 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
@@ -1126,6 +1147,13 @@ static int ufs_qcom_power_up_sequence(struct ufs_hba *hba)
 	if (host->hw_ver.major < 0x4)
 		submode = UFS_QCOM_PHY_SUBMODE_NON_G4;
 	phy_set_mode_ext(phy, mode, submode);
+
+	/* the controller reset wiped the PHY after it was powered on */
+	if (UFS_PHY_UPSTREAM) {
+		ret = ufs_qcom_phy_power_off(hba);
+		if (ret)
+			goto out;
+	}
 
 	ret = ufs_qcom_phy_power_on(hba);
 	if (ret) {
@@ -1262,7 +1290,10 @@ static int ufs_qcom_hce_enable_notify(struct ufs_hba *hba,
 	switch (status) {
 	case PRE_CHANGE:
 		ufs_qcom_force_mem_config(hba);
-		ufs_qcom_power_up_sequence(hba);
+		err = ufs_qcom_power_up_sequence(hba);
+		dev_info(hba->dev, "power up %d, cfg1 0x%x, hce 0x%x\n", err,
+			 ufshcd_readl(hba, REG_UFS_CFG1),
+			 ufshcd_readl(hba, REG_CONTROLLER_ENABLE));
 		/*
 		 * The PHY PLL output is the source of tx/rx lane symbol
 		 * clocks, hence, enable the lane clocks only after PHY
@@ -2844,7 +2875,8 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
 				clk_disable_unprepare(host->core_unipro_clki->clk);
 				host->core_unipro_clki->enabled = on;
 
-				err = ufs_qcom_phy_power_off(hba);
+				if (!UFS_PHY_UPSTREAM || ufs_qcom_is_link_off(hba))
+					err = ufs_qcom_phy_power_off(hba);
 				if (err) {
 					dev_err(hba->dev, "%s: phy power off failed, ret=%d\n",
 						__func__, err);
@@ -5323,7 +5355,8 @@ static void ufs_qcom_parse_lpm(struct ufs_qcom_host *host)
 {
 	struct device_node *node = host->hba->dev->of_node;
 
-	host->disable_lpm = of_property_read_bool(node, "qcom,disable-lpm");
+	host->disable_lpm = ufs_no_lpm ||
+			    of_property_read_bool(node, "qcom,disable-lpm");
 	if (host->disable_lpm)
 		dev_info(host->hba->dev, "(%s) All LPM is disabled\n",
 			 __func__);
