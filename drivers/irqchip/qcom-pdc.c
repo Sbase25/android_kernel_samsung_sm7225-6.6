@@ -487,6 +487,15 @@ fail:
 	return ret;
 }
 
+/* bring-up aid: the PMIC (and its reboot code) hangs below this controller */
+#undef builtin_platform_driver
+#define builtin_platform_driver(__drv)				\
+static int __init __drv##_early(void)				\
+{								\
+	return platform_driver_register(&__drv);		\
+}								\
+arch_initcall(__drv##_early)
+
 IRQCHIP_PLATFORM_DRIVER_BEGIN(qcom_pdc)
 IRQCHIP_MATCH("qcom,pdc", qcom_pdc_init)
 IRQCHIP_PLATFORM_DRIVER_END(qcom_pdc)

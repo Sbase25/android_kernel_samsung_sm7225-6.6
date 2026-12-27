@@ -284,6 +284,11 @@ static int qcom_wdt_probe(struct platform_device *pdev)
 	if (qcom_wdt_is_running(&wdt->wdd)) {
 		qcom_wdt_start(&wdt->wdd);
 		set_bit(WDOG_HW_RUNNING, &wdt->wdd.status);
+	} else if (of_property_read_bool(dev->of_node, "a52,start-early")) {
+		/* bring-up aid: a hang must end in a reset, see open_timeout */
+		qcom_wdt_start(&wdt->wdd);
+		set_bit(WDOG_HW_RUNNING, &wdt->wdd.status);
+		dev_info(dev, "started early, %u s\n", wdt->wdd.timeout);
 	}
 
 	ret = devm_watchdog_register_device(dev, &wdt->wdd);
@@ -334,7 +339,18 @@ static struct platform_driver qcom_watchdog_driver = {
 		.pm		= &qcom_wdt_pm_ops,
 	},
 };
-module_platform_driver(qcom_watchdog_driver);
+
+static int __init qcom_watchdog_driver_init(void)
+{
+	return platform_driver_register(&qcom_watchdog_driver);
+}
+arch_initcall(qcom_watchdog_driver_init);
+
+static void __exit qcom_watchdog_driver_exit(void)
+{
+	platform_driver_unregister(&qcom_watchdog_driver);
+}
+module_exit(qcom_watchdog_driver_exit);
 
 MODULE_DESCRIPTION("QCOM KPSS Watchdog Driver");
 MODULE_LICENSE("GPL v2");
