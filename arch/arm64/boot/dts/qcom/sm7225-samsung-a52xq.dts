@@ -1050,3 +1050,5 @@
 	clock-frequency = <400000>;
 	status = "okay";
 };
+
+#include "sm7225-samsung-a52xq-gpu.dtsi"
