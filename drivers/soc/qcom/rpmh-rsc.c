@@ -1591,10 +1591,13 @@ static int rpmh_probe_channel_tcs_config(struct device_node *np,
 	u32 tcs_mask;
 
 	n = of_property_count_u32_elems(np, "qcom,tcs-config");
-	if (n != 2 * TCS_TYPE_NR)
+	if (n != 2 * TCS_TYPE_NR && n != 2 * FAST_PATH_TCS)
 		return -EINVAL;
 
-	for (i = 0; i < TCS_TYPE_NR; i++) {
+	/* the upstream binding has no fast path TCS */
+	tcs_cfg[FAST_PATH_TCS].type = FAST_PATH_TCS;
+
+	for (i = 0; i < n / 2; i++) {
 		ret = of_property_read_u32_index(np, "qcom,tcs-config",
 						 i * 2, &tcs_cfg[i].type);
 		if (ret)
@@ -1737,7 +1740,69 @@ static int rpmh_probe_tcs_config(struct rsc_drv *drv)
 			return ret;
 		ch++;
 	}
+
+	/* upstream binding: a single channel, described by the node itself */
+	if (!ch) {
+		ret = rpmh_probe_channel_tcs_config(np, drv, max_tcs, ncpt, ch);
+		if (ret)
+			return ret;
+
+		ch++;
+	}
+
 	drv->num_channels = ch;
+
+	return 0;
+}
+
+static int rpmh_rsc_add_drv(struct platform_device *pdev, struct rsc_drv *drv,
+			    struct device_node *np, const char *name)
+{
+	u32 rsc_id, major_ver, minor_ver;
+	struct device *drv_dev;
+	int i, ret;
+
+	ret = of_property_read_u32(np, "qcom,drv-id", &i);
+	if (ret)
+		return ret;
+
+	scnprintf(drv[i].name, sizeof(drv[i].name), "%s-drv-%d", name, i);
+
+	drv[i].base = devm_platform_ioremap_resource(pdev, i);
+	if (IS_ERR(drv[i].base))
+		return PTR_ERR(drv[i].base);
+
+	drv_dev = kzalloc(sizeof(*drv_dev), GFP_KERNEL);
+	if (!drv_dev)
+		return -ENOMEM;
+
+	drv[i].id = i;
+	drv[i].pdev = pdev;
+	drv[i].dev = drv_dev;
+	drv_dev->parent = &pdev->dev;
+	drv_dev->of_node = np;
+	dev_set_name(drv_dev, "%s:%pOFn%d", dev_name(drv_dev->parent), np, i);
+	ret = device_register(drv_dev);
+	if (ret)
+		return ret;
+
+	rsc_id = readl_relaxed(drv[i].base + RSC_DRV_ID);
+	major_ver = rsc_id & (MAJOR_VER_MASK << MAJOR_VER_SHIFT);
+	major_ver >>= MAJOR_VER_SHIFT;
+	minor_ver = rsc_id & (MINOR_VER_MASK << MINOR_VER_SHIFT);
+	minor_ver >>= MINOR_VER_SHIFT;
+
+	if (major_ver >= 3)
+		drv[i].regs = rpmh_rsc_reg_offset_ver_3_0;
+	else
+		drv[i].regs = rpmh_rsc_reg_offset_ver_2_7;
+
+	ret = rpmh_probe_tcs_config(&drv[i]);
+	if (ret)
+		return ret;
+
+	dev_set_drvdata(drv_dev, &drv[i]);
+	drv[i].initialized = true;
 
 	return 0;
 }
@@ -1748,7 +1813,8 @@ static int rpmh_rsc_probe(struct platform_device *pdev)
 	struct rsc_drv *drv;
 	struct rsc_drv_top *rsc_top;
 	int ret, irq;
-	u32 rsc_id, major_ver, minor_ver, solver_config;
+	bool upstream = false;
+	u32 solver_config;
 	int i, j, drv_count;
 	const char *name;
 
@@ -1774,8 +1840,15 @@ static int rpmh_rsc_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	ret = of_property_read_u32(dn, "qcom,drv-count", &drv_count);
-	if (ret)
-		return ret;
+	if (ret) {
+		/* upstream binding: one DRV, described by the RSC node itself */
+		ret = of_property_read_u32(dn, "qcom,drv-id", &drv_count);
+		if (ret)
+			return ret;
+
+		drv_count++;
+		upstream = true;
+	}
 
 	drv = devm_kcalloc(&pdev->dev, drv_count, sizeof(*drv), GFP_KERNEL);
 	if (!drv)
@@ -1790,53 +1863,21 @@ static int rpmh_rsc_probe(struct platform_device *pdev)
 	rsc_top->dev = &pdev->dev;
 	scnprintf(rsc_top->name, sizeof(rsc_top->name), "%s", name);
 
-	for_each_child_of_node(dn, np) {
-		struct device *drv_dev;
-
-		if (!of_node_name_eq(np, "drv"))
-			continue;
-
-		ret = of_property_read_u32(np, "qcom,drv-id", &i);
+	if (upstream) {
+		ret = rpmh_rsc_add_drv(pdev, drv, dn, name);
 		if (ret)
 			return ret;
+	} else {
+		for_each_child_of_node(dn, np) {
+			if (!of_node_name_eq(np, "drv"))
+				continue;
 
-		scnprintf(drv[i].name, sizeof(drv[i].name), "%s-drv-%d", name, i);
-
-		drv[i].base = devm_platform_ioremap_resource(pdev, i);
-		if (IS_ERR(drv[i].base))
-			return PTR_ERR(drv[i].base);
-
-		drv_dev = kzalloc(sizeof(*drv_dev), GFP_KERNEL);
-		if (!drv_dev)
-			return -ENOMEM;
-
-		drv[i].id = i;
-		drv[i].pdev = pdev;
-		drv[i].dev = drv_dev;
-		drv_dev->parent = &pdev->dev;
-		drv_dev->of_node = np;
-		dev_set_name(drv_dev, "%s:%pOFn%d", dev_name(drv_dev->parent), np, i);
-		ret = device_register(drv_dev);
-		if (ret)
-			return ret;
-
-		rsc_id = readl_relaxed(drv[i].base + RSC_DRV_ID);
-		major_ver = rsc_id & (MAJOR_VER_MASK << MAJOR_VER_SHIFT);
-		major_ver >>= MAJOR_VER_SHIFT;
-		minor_ver = rsc_id & (MINOR_VER_MASK << MINOR_VER_SHIFT);
-		minor_ver >>= MINOR_VER_SHIFT;
-
-		if (major_ver >= 3)
-			drv[i].regs = rpmh_rsc_reg_offset_ver_3_0;
-		else
-			drv[i].regs = rpmh_rsc_reg_offset_ver_2_7;
-
-		ret = rpmh_probe_tcs_config(&drv[i]);
-		if (ret)
-			return ret;
-
-		dev_set_drvdata(drv_dev, &drv[i]);
-		drv[i].initialized = true;
+			ret = rpmh_rsc_add_drv(pdev, drv, np, name);
+			if (ret) {
+				of_node_put(np);
+				return ret;
+			}
+		}
 	}
 
 	for (i = 0; i < drv_count; i++) {
