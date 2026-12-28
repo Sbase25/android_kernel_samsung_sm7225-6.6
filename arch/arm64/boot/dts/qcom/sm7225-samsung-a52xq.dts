@@ -12,6 +12,7 @@
 
 #include <dt-bindings/thermal/thermal.h>
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/iio/qcom,spmi-vadc.h>
 #include <dt-bindings/iio/qcom,spmi-adc7-pmk8350.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/leds/common.h>
@@ -440,6 +441,12 @@
 
 &tlmm {
 	gpio-reserved-ranges = <13 4>, <86 2>;
+
+	charger_int_pin: charger-int-state {
+		pins = "gpio84";
+		function = "gpio";
+		bias-disable;
+	};
 
 	touch_int_pin: touch-int-state {
 		pins = "gpio22";
@@ -1043,6 +1050,18 @@
 &i2c7 {
 	clock-frequency = <400000>;
 	status = "okay";
+
+	charger@49 {
+		compatible = "siliconmitus,sm5714";
+		reg = <0x49>;
+		interrupts-extended = <&tlmm 84 IRQ_TYPE_LEVEL_LOW>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&charger_int_pin>;
+
+		io-channels = <&pm6150l_adc ADC5_GPIO2_100K_PU>;
+		io-channel-names = "battery";
+	};
 };
 
 /* touch controller fts @49 */
@@ -1071,3 +1090,22 @@
 
 #include "sm7225-samsung-a52xq-display.dtsi"
 #include "sm7225-samsung-a52xq-gpu.dtsi"
+
+/* thermistors on the battery and next to the charger */
+&pm6150l_adc {
+	channel@53 {
+		reg = <ADC5_GPIO2_100K_PU>;
+		label = "battery_therm";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		qcom,pre-scaling = <1 1>;
+	};
+
+	channel@54 {
+		reg = <ADC5_GPIO3_100K_PU>;
+		label = "charger_therm";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		qcom,pre-scaling = <1 1>;
+	};
+};
