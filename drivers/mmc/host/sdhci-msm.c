@@ -2017,6 +2017,10 @@ static bool sdhci_msm_populate_pdata(struct device *dev,
 		goto out;
 	}
 
+	/* The core handles the supplies when they have the usual names */
+	if (!msm_host->vreg_data->vdd_data && !msm_host->vreg_data->vdd_io_data)
+		msm_host->vreg_data = NULL;
+
 	if (of_get_property(np, "qcom,core_3_0v_support", NULL))
 		msm_host->fake_core_3_0v_support = true;
 
