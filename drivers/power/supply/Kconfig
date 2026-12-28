@@ -967,6 +967,14 @@ config BATTERY_UG3105
 	  device is off or suspended, the functionality of this driver is
 	  limited to reporting capacity only.
 
+config CHARGER_SM5714
+	tristate "Silicon Mitus SM5714 charger and fuel gauge"
+	depends on I2C && IIO
+	help
+	  Say Y here to enable battery charging, the fuel gauge and the
+	  detection of the charger type with the SM5714 chip, as found in
+	  the Samsung Galaxy A52 5G.
+
 config CHARGER_QCOM_SMB2
 	tristate "Qualcomm PMI8998 PMIC charger driver"
 	depends on MFD_SPMI_PMIC

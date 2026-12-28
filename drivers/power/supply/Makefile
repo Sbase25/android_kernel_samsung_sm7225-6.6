@@ -116,3 +116,4 @@ obj-$(CONFIG_BATTERY_UG3105)	+= ug3105_battery.o
 obj-$(CONFIG_CHARGER_QCOM_SMB2)	+= qcom_pmi8998_charger.o
 obj-$(CONFIG_SCHGM_FLASH)       += schgm-flash.o
 obj-$(CONFIG_QCOM_POWER_SUPPLY)	+= qcom/
+obj-$(CONFIG_CHARGER_SM5714)	+= sm5714_charger.o
