@@ -1016,8 +1016,12 @@ static int process_cdsp_request_thread(void *data)
 
 static int cdsprm_rpmsg_probe(struct rpmsg_device *dev)
 {
-	/* Populate child nodes as platform devices */
-	of_platform_populate(dev->dev.of_node, NULL, NULL, &dev->dev);
+	/*
+	 * Populate child nodes as platform devices. Without a node of its own
+	 * the whole tree would be populated.
+	 */
+	if (dev->dev.of_node)
+		of_platform_populate(dev->dev.of_node, NULL, NULL, &dev->dev);
 	gcdsprm.rpmsgdev = dev;
 	dev_dbg(&dev->dev, "rpmsg probe called for cdsp\n");
 
