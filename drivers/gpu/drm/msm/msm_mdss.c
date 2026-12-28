@@ -323,6 +323,36 @@ static void msm_mdss_destroy(struct msm_mdss *msm_mdss)
 	irq_set_chained_handler_and_data(irq, NULL, NULL);
 }
 
+/*
+ * The bootloader of the Galaxy A52 5G leaves the command mode interface in
+ * autorefresh for its splash screen. Resetting the core in the middle of such
+ * a fetch can hang the bus, so let the last frame finish first.
+ */
+static void msm_mdss_stop_autorefresh(struct device *dev)
+{
+	struct platform_device *pdev = to_platform_device(dev);
+	struct resource *res;
+	void __iomem *cfg;
+
+	if (!of_machine_is_compatible("samsung,a52xq"))
+		return;
+
+	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "mdss");
+	if (!res)
+		return;
+
+	/* INTF_1 tear check block, autorefresh configuration */
+	cfg = ioremap(res->start + 0x6bab4, 4);
+	if (!cfg)
+		return;
+
+	if (readl(cfg) & BIT(31)) {
+		writel(0, cfg);
+		msleep(40);
+	}
+	iounmap(cfg);
+}
+
 static int msm_mdss_reset(struct device *dev)
 {
 	struct reset_control *reset;
@@ -335,6 +365,8 @@ static int msm_mdss_reset(struct device *dev)
 		return dev_err_probe(dev, PTR_ERR(reset),
 				     "failed to acquire mdss reset\n");
 	}
+
+	msm_mdss_stop_autorefresh(dev);
 
 	reset_control_assert(reset);
 	/*
