@@ -70,4 +70,12 @@ source "drivers/nfc/st-nci/Kconfig"
 source "drivers/nfc/nxp-nci/Kconfig"
 source "drivers/nfc/s3fwrn5/Kconfig"
 source "drivers/nfc/st95hf/Kconfig"
+config SEC_NFC
+	tristate "Samsung S.LSI NFC controller for the Android vendor HAL"
+	depends on I2C && GPIOLIB
+	help
+	  Character device /dev/sec-nfc for the NFC chip in Samsung phones.
+	  The vendor NFC HAL does the rest, so this does not use the NFC
+	  subsystem of the kernel.
+
 endmenu
