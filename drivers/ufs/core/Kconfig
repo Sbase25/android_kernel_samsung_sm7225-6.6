@@ -26,6 +26,17 @@ config SCSI_UFS_BSG
 	  Select this if you need a bsg device node for your UFS controller.
 	  If unsure, say N.
 
+config SCSI_UFS_QUERY_IOCTL
+	bool "UFS query ioctl of the Qualcomm vendor kernels"
+	depends on CHR_DEV_SG
+	help
+	  Older Android vendor images reach the RPMB unit through /dev/sg* and
+	  read the UFS descriptors with the UFS_IOCTL_QUERY ioctl. Without it
+	  the secure world has no storage that is protected against replay, and
+	  then keymaster and gatekeeper do not work.
+
+	  Select this for such a vendor image. If unsure, say N.
+
 config SCSI_UFS_CRYPTO
 	bool "UFS Crypto Engine Support"
 	depends on BLK_INLINE_ENCRYPTION

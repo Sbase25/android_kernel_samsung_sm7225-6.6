@@ -406,4 +406,9 @@ static inline u32 ufshcd_mcq_get_sq_head_slot(struct ufs_hw_queue *q)
 	return val / sizeof(struct utp_transfer_req_desc);
 }
 
+#ifdef CONFIG_SCSI_UFS_QUERY_IOCTL
+int ufshcd_query_ioctl(struct scsi_device *sdev, unsigned int cmd,
+		       void __user *buffer);
+#endif
+
 #endif /* _UFSHCD_PRIV_H_ */
