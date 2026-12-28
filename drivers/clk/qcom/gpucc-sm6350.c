@@ -18,6 +18,15 @@
 #include "clk-regmap.h"
 #include "reset.h"
 #include "gdsc.h"
+#include "vdd-level.h"
+
+static DEFINE_VDD_REGULATORS(vdd_cx, VDD_HIGH + 1, 1, vdd_corner);
+static DEFINE_VDD_REGULATORS(vdd_mx, VDD_HIGH + 1, 1, vdd_corner);
+
+static struct clk_vdd_class *gpucc_sm6350_regulators[] = {
+	&vdd_cx,
+	&vdd_mx,
+};
 
 #define CX_GMU_CBCR_SLEEP_MASK		0xF
 #define CX_GMU_CBCR_SLEEP_SHIFT		4
@@ -74,6 +83,16 @@ static struct clk_alpha_pll gpu_cc_pll0 = {
 			.num_parents = 1,
 			.ops = &clk_alpha_pll_fabia_ops,
 		},
+		.vdd_data = {
+			.vdd_class = &vdd_mx,
+			.num_rate_max = VDD_NUM,
+			.rate_max = (unsigned long[VDD_NUM]) {
+				[VDD_MIN] = 615000000,
+				[VDD_LOW] = 1066000000,
+				[VDD_LOW_L1] = 1600000000,
+				[VDD_NOMINAL] = 2000000000,
+			},
+		},
 	},
 };
 
@@ -118,6 +137,16 @@ static struct clk_alpha_pll gpu_cc_pll1 = {
 			},
 			.num_parents = 1,
 			.ops = &clk_alpha_pll_fabia_ops,
+		},
+		.vdd_data = {
+			.vdd_class = &vdd_mx,
+			.num_rate_max = VDD_NUM,
+			.rate_max = (unsigned long[VDD_NUM]) {
+				[VDD_MIN] = 615000000,
+				[VDD_LOW] = 1066000000,
+				[VDD_LOW_L1] = 1600000000,
+				[VDD_NOMINAL] = 2000000000,
+			},
 		},
 	},
 };
@@ -173,6 +202,13 @@ static struct clk_rcg2 gpu_cc_gmu_clk_src = {
 		.num_parents = ARRAY_SIZE(gpu_cc_parent_data_0),
 		.flags = CLK_SET_RATE_PARENT,
 		.ops = &clk_rcg2_ops,
+	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 200000000,
+		},
 	},
 };
 
@@ -344,6 +380,7 @@ static struct clk_branch gpu_cc_cxo_clk = {
 		.enable_mask = BIT(0),
 		.hw.init = &(struct clk_init_data){
 			.name = "gpu_cc_cxo_clk",
+			.flags = CLK_DONT_HOLD_STATE,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -357,6 +394,7 @@ static struct clk_branch gpu_cc_gx_cxo_clk = {
 		.enable_mask = BIT(0),
 		.hw.init = &(struct clk_init_data){
 			.name = "gpu_cc_gx_cxo_clk",
+			.flags = CLK_DONT_HOLD_STATE,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -484,6 +522,8 @@ static const struct qcom_cc_desc gpu_cc_sm6350_desc = {
 	.num_clks = ARRAY_SIZE(gpu_cc_sm6350_clocks),
 	.gdscs = gpu_cc_sm6350_gdscs,
 	.num_gdscs = ARRAY_SIZE(gpu_cc_sm6350_gdscs),
+	.clk_regulators = gpucc_sm6350_regulators,
+	.num_clk_regulators = ARRAY_SIZE(gpucc_sm6350_regulators),
 };
 
 static const struct of_device_id gpu_cc_sm6350_match_table[] = {
@@ -513,11 +553,17 @@ static int gpu_cc_sm6350_probe(struct platform_device *pdev)
 	return qcom_cc_really_probe(pdev, &gpu_cc_sm6350_desc, regmap);
 }
 
+static void gpu_cc_sm6350_sync_state(struct device *dev)
+{
+	qcom_cc_sync_state(dev, &gpu_cc_sm6350_desc);
+}
+
 static struct platform_driver gpu_cc_sm6350_driver = {
 	.probe = gpu_cc_sm6350_probe,
 	.driver = {
 		.name = "sm6350-gpucc",
 		.of_match_table = gpu_cc_sm6350_match_table,
+		.sync_state = gpu_cc_sm6350_sync_state,
 	},
 };
 

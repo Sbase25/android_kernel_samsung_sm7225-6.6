@@ -16,6 +16,15 @@
 #include "clk-rcg.h"
 #include "common.h"
 #include "gdsc.h"
+#include "vdd-level.h"
+
+static DEFINE_VDD_REGULATORS(vdd_cx, VDD_HIGH + 1, 1, vdd_corner);
+static DEFINE_VDD_REGULATORS(vdd_mx, VDD_HIGH + 1, 1, vdd_corner);
+
+static struct clk_vdd_class *camcc_sm6350_regulators[] = {
+	&vdd_cx,
+	&vdd_mx,
+};
 
 enum {
 	DT_BI_TCXO,
@@ -62,6 +71,16 @@ static struct clk_alpha_pll camcc_pll0 = {
 			},
 			.num_parents = 1,
 			.ops = &clk_alpha_pll_fabia_ops,
+		},
+		.vdd_data = {
+			.vdd_class = &vdd_cx,
+			.num_rate_max = VDD_NUM,
+			.rate_max = (unsigned long[VDD_NUM]) {
+				[VDD_MIN] = 615000000,
+				[VDD_LOW] = 1066000000,
+				[VDD_LOW_L1] = 1600000000,
+				[VDD_NOMINAL] = 2000000000,
+			},
 		},
 	},
 };
@@ -116,6 +135,16 @@ static struct clk_alpha_pll camcc_pll1 = {
 			.num_parents = 1,
 			.ops = &clk_alpha_pll_fabia_ops,
 		},
+		.vdd_data = {
+			.vdd_class = &vdd_cx,
+			.num_rate_max = VDD_NUM,
+			.rate_max = (unsigned long[VDD_NUM]) {
+				[VDD_MIN] = 615000000,
+				[VDD_LOW] = 1066000000,
+				[VDD_LOW_L1] = 1600000000,
+				[VDD_NOMINAL] = 2000000000,
+			},
+		},
 	},
 };
 
@@ -164,6 +193,17 @@ static struct clk_alpha_pll camcc_pll2 = {
 			},
 			.num_parents = 1,
 			.ops = &clk_alpha_pll_agera_ops,
+		},
+		.vdd_data = {
+			.vdd_class = &vdd_mx,
+			.num_rate_max = VDD_NUM,
+			.rate_max = (unsigned long[VDD_NUM]) {
+				[VDD_MIN] = 1200000000,
+				[VDD_LOWER] = 1800000000,
+				[VDD_LOW] = 2400000000,
+				[VDD_NOMINAL] = 3000000000,
+				[VDD_HIGH] = 3300000000,
+			},
 		},
 	},
 };
@@ -230,6 +270,16 @@ static struct clk_alpha_pll camcc_pll3 = {
 			},
 			.num_parents = 1,
 			.ops = &clk_alpha_pll_fabia_ops,
+		},
+		.vdd_data = {
+			.vdd_class = &vdd_cx,
+			.num_rate_max = VDD_NUM,
+			.rate_max = (unsigned long[VDD_NUM]) {
+				[VDD_MIN] = 615000000,
+				[VDD_LOW] = 1066000000,
+				[VDD_LOW_L1] = 1600000000,
+				[VDD_NOMINAL] = 2000000000,
+			},
 		},
 	},
 };
@@ -375,6 +425,16 @@ static struct clk_rcg2 camcc_bps_clk_src = {
 		.num_parents = ARRAY_SIZE(camcc_parent_data_1),
 		.ops = &clk_rcg2_shared_ops,
 	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 200000000,
+			[VDD_LOW] = 404000000,
+			[VDD_LOW_L1] = 480000000,
+			[VDD_NOMINAL] = 600000000,
+		},
+	},
 };
 
 static const struct freq_tbl ftbl_camcc_cci_0_clk_src[] = {
@@ -396,6 +456,15 @@ static struct clk_rcg2 camcc_cci_0_clk_src = {
 		.num_parents = ARRAY_SIZE(camcc_parent_data_0),
 		.ops = &clk_rcg2_shared_ops,
 	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 37500000,
+			[VDD_LOW] = 50000000,
+			[VDD_NOMINAL] = 100000000,
+		},
+	},
 };
 
 static struct clk_rcg2 camcc_cci_1_clk_src = {
@@ -409,6 +478,15 @@ static struct clk_rcg2 camcc_cci_1_clk_src = {
 		.parent_data = camcc_parent_data_0,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_0),
 		.ops = &clk_rcg2_shared_ops,
+	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 37500000,
+			[VDD_LOW] = 50000000,
+			[VDD_NOMINAL] = 100000000,
+		},
 	},
 };
 
@@ -432,6 +510,15 @@ static struct clk_rcg2 camcc_cphy_rx_clk_src = {
 		.num_parents = ARRAY_SIZE(camcc_parent_data_2),
 		.ops = &clk_rcg2_shared_ops,
 	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 300000000,
+			[VDD_LOW] = 384000000,
+			[VDD_LOW_L1] = 400000000,
+		},
+	},
 };
 
 static const struct freq_tbl ftbl_camcc_csi0phytimer_clk_src[] = {
@@ -451,6 +538,13 @@ static struct clk_rcg2 camcc_csi0phytimer_clk_src = {
 		.num_parents = ARRAY_SIZE(camcc_parent_data_0),
 		.ops = &clk_rcg2_shared_ops,
 	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 300000000,
+		},
+	},
 };
 
 static struct clk_rcg2 camcc_csi1phytimer_clk_src = {
@@ -464,6 +558,13 @@ static struct clk_rcg2 camcc_csi1phytimer_clk_src = {
 		.parent_data = camcc_parent_data_0,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_0),
 		.ops = &clk_rcg2_shared_ops,
+	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 300000000,
+		},
 	},
 };
 
@@ -479,6 +580,13 @@ static struct clk_rcg2 camcc_csi2phytimer_clk_src = {
 		.num_parents = ARRAY_SIZE(camcc_parent_data_0),
 		.ops = &clk_rcg2_shared_ops,
 	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 300000000,
+		},
+	},
 };
 
 static struct clk_rcg2 camcc_csi3phytimer_clk_src = {
@@ -492,6 +600,13 @@ static struct clk_rcg2 camcc_csi3phytimer_clk_src = {
 		.parent_data = camcc_parent_data_0,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_0),
 		.ops = &clk_rcg2_shared_ops,
+	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 300000000,
+		},
 	},
 };
 
@@ -515,6 +630,16 @@ static struct clk_rcg2 camcc_fast_ahb_clk_src = {
 		.num_parents = ARRAY_SIZE(camcc_parent_data_4),
 		.ops = &clk_rcg2_shared_ops,
 	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 100000000,
+			[VDD_LOW] = 200000000,
+			[VDD_LOW_L1] = 300000000,
+			[VDD_NOMINAL] = 404000000,
+		},
+	},
 };
 
 static const struct freq_tbl ftbl_camcc_icp_clk_src[] = {
@@ -536,6 +661,15 @@ static struct clk_rcg2 camcc_icp_clk_src = {
 		.parent_data = camcc_parent_data_5,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_5),
 		.ops = &clk_rcg2_shared_ops,
+	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 384000000,
+			[VDD_LOW] = 404000000,
+			[VDD_LOW_L1] = 600000000,
+		},
 	},
 };
 
@@ -561,6 +695,16 @@ static struct clk_rcg2 camcc_ife_0_clk_src = {
 		.flags = CLK_SET_RATE_PARENT,
 		.ops = &clk_rcg2_shared_ops,
 	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 320000000,
+			[VDD_LOW] = 404000000,
+			[VDD_LOW_L1] = 480000000,
+			[VDD_NOMINAL] = 600000000,
+		},
+	},
 };
 
 static struct clk_rcg2 camcc_ife_0_csid_clk_src = {
@@ -574,6 +718,15 @@ static struct clk_rcg2 camcc_ife_0_csid_clk_src = {
 		.parent_data = camcc_parent_data_2,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_2),
 		.ops = &clk_rcg2_shared_ops,
+	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 300000000,
+			[VDD_LOW] = 384000000,
+			[VDD_LOW_L1] = 400000000,
+		},
 	},
 };
 
@@ -590,6 +743,16 @@ static struct clk_rcg2 camcc_ife_1_clk_src = {
 		.flags = CLK_SET_RATE_PARENT,
 		.ops = &clk_rcg2_shared_ops,
 	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 320000000,
+			[VDD_LOW] = 404000000,
+			[VDD_LOW_L1] = 480000000,
+			[VDD_NOMINAL] = 600000000,
+		},
+	},
 };
 
 static struct clk_rcg2 camcc_ife_1_csid_clk_src = {
@@ -603,6 +766,15 @@ static struct clk_rcg2 camcc_ife_1_csid_clk_src = {
 		.parent_data = camcc_parent_data_2,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_2),
 		.ops = &clk_rcg2_shared_ops,
+	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 300000000,
+			[VDD_LOW] = 384000000,
+			[VDD_LOW_L1] = 400000000,
+		},
 	},
 };
 
@@ -618,6 +790,16 @@ static struct clk_rcg2 camcc_ife_2_clk_src = {
 		.num_parents = ARRAY_SIZE(camcc_parent_data_1),
 		.ops = &clk_rcg2_shared_ops,
 	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 320000000,
+			[VDD_LOW] = 404000000,
+			[VDD_LOW_L1] = 480000000,
+			[VDD_NOMINAL] = 600000000,
+		},
+	},
 };
 
 static struct clk_rcg2 camcc_ife_2_csid_clk_src = {
@@ -631,6 +813,15 @@ static struct clk_rcg2 camcc_ife_2_csid_clk_src = {
 		.parent_data = camcc_parent_data_2,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_2),
 		.ops = &clk_rcg2_shared_ops,
+	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 300000000,
+			[VDD_LOW] = 384000000,
+			[VDD_LOW_L1] = 400000000,
+		},
 	},
 };
 
@@ -654,6 +845,16 @@ static struct clk_rcg2 camcc_ife_lite_clk_src = {
 		.num_parents = ARRAY_SIZE(camcc_parent_data_6),
 		.ops = &clk_rcg2_shared_ops,
 	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 320000000,
+			[VDD_LOW] = 400000000,
+			[VDD_LOW_L1] = 480000000,
+			[VDD_NOMINAL] = 600000000,
+		},
+	},
 };
 
 static struct clk_rcg2 camcc_ife_lite_csid_clk_src = {
@@ -667,6 +868,15 @@ static struct clk_rcg2 camcc_ife_lite_csid_clk_src = {
 		.parent_data = camcc_parent_data_2,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_2),
 		.ops = &clk_rcg2_shared_ops,
+	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 300000000,
+			[VDD_LOW] = 384000000,
+			[VDD_LOW_L1] = 400000000,
+		},
 	},
 };
 
@@ -692,6 +902,17 @@ static struct clk_rcg2 camcc_ipe_0_clk_src = {
 		.flags = CLK_SET_RATE_PARENT,
 		.ops = &clk_rcg2_shared_ops,
 	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 240000000,
+			[VDD_LOW] = 320000000,
+			[VDD_LOW_L1] = 404000000,
+			[VDD_NOMINAL] = 538666667,
+			[VDD_HIGH] = 600000000,
+		},
+	},
 };
 
 static const struct freq_tbl ftbl_camcc_jpeg_clk_src[] = {
@@ -716,6 +937,16 @@ static struct clk_rcg2 camcc_jpeg_clk_src = {
 		.num_parents = ARRAY_SIZE(camcc_parent_data_1),
 		.ops = &clk_rcg2_shared_ops,
 	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 200000000,
+			[VDD_LOW] = 404000000,
+			[VDD_LOW_L1] = 480000000,
+			[VDD_NOMINAL] = 600000000,
+		},
+	},
 };
 
 static const struct freq_tbl ftbl_camcc_lrme_clk_src[] = {
@@ -738,6 +969,16 @@ static struct clk_rcg2 camcc_lrme_clk_src = {
 		.num_parents = ARRAY_SIZE(camcc_parent_data_8),
 		.ops = &clk_rcg2_shared_ops,
 	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 200000000,
+			[VDD_LOW] = 269333333,
+			[VDD_LOW_L1] = 323200000,
+			[VDD_NOMINAL] = 404000000,
+		},
+	},
 };
 
 static const struct freq_tbl ftbl_camcc_mclk0_clk_src[] = {
@@ -759,6 +1000,13 @@ static struct clk_rcg2 camcc_mclk0_clk_src = {
 		.num_parents = ARRAY_SIZE(camcc_parent_data_3),
 		.ops = &clk_rcg2_ops,
 	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_mx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 64000000,
+		},
+	},
 };
 
 static struct clk_rcg2 camcc_mclk1_clk_src = {
@@ -772,6 +1020,13 @@ static struct clk_rcg2 camcc_mclk1_clk_src = {
 		.parent_data = camcc_parent_data_3,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_3),
 		.ops = &clk_rcg2_ops,
+	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_mx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 64000000,
+		},
 	},
 };
 
@@ -787,6 +1042,13 @@ static struct clk_rcg2 camcc_mclk2_clk_src = {
 		.num_parents = ARRAY_SIZE(camcc_parent_data_3),
 		.ops = &clk_rcg2_ops,
 	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_mx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 64000000,
+		},
+	},
 };
 
 static struct clk_rcg2 camcc_mclk3_clk_src = {
@@ -801,6 +1063,13 @@ static struct clk_rcg2 camcc_mclk3_clk_src = {
 		.num_parents = ARRAY_SIZE(camcc_parent_data_3),
 		.ops = &clk_rcg2_ops,
 	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_mx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 64000000,
+		},
+	},
 };
 
 static struct clk_rcg2 camcc_mclk4_clk_src = {
@@ -814,6 +1083,13 @@ static struct clk_rcg2 camcc_mclk4_clk_src = {
 		.parent_data = camcc_parent_data_3,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_3),
 		.ops = &clk_rcg2_ops,
+	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_mx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 64000000,
+		},
 	},
 };
 
@@ -833,6 +1109,13 @@ static struct clk_rcg2 camcc_slow_ahb_clk_src = {
 		.parent_data = camcc_parent_data_9,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_9),
 		.ops = &clk_rcg2_shared_ops,
+	},
+	.clkr.vdd_data = {
+		.vdd_class = &vdd_cx,
+		.num_rate_max = VDD_NUM,
+		.rate_max = (unsigned long[VDD_NUM]) {
+			[VDD_LOWER] = 80000000,
+		},
 	},
 };
 
@@ -1882,6 +2165,8 @@ static const struct qcom_cc_desc camcc_sm6350_desc = {
 	.num_clks = ARRAY_SIZE(camcc_sm6350_clocks),
 	.gdscs = camcc_sm6350_gdscs,
 	.num_gdscs = ARRAY_SIZE(camcc_sm6350_gdscs),
+	.clk_regulators = camcc_sm6350_regulators,
+	.num_clk_regulators = ARRAY_SIZE(camcc_sm6350_regulators),
 };
 
 static const struct of_device_id camcc_sm6350_match_table[] = {
@@ -1906,11 +2191,17 @@ static int camcc_sm6350_probe(struct platform_device *pdev)
 	return qcom_cc_really_probe(pdev, &camcc_sm6350_desc, regmap);
 }
 
+static void camcc_sm6350_sync_state(struct device *dev)
+{
+	qcom_cc_sync_state(dev, &camcc_sm6350_desc);
+}
+
 static struct platform_driver camcc_sm6350_driver = {
 	.probe = camcc_sm6350_probe,
 	.driver = {
 		.name = "sm6350-camcc",
 		.of_match_table = camcc_sm6350_match_table,
+		.sync_state = camcc_sm6350_sync_state,
 	},
 };
 
