@@ -74,7 +74,44 @@
 	};
 };
 
+/ {
+	reserved-memory {
+		/* secure apps are loaded from, and talk through, these */
+		qseecom_mem: qseecom-region {
+			compatible = "shared-dma-pool";
+			alloc-ranges = <0x0 0x0 0x0 0xffffffff>;
+			alignment = <0x0 0x400000>;
+			size = <0x0 0x1c00000>;
+			reusable;
+		};
+
+		qseecom_ta_mem: qseecom-ta-region {
+			compatible = "shared-dma-pool";
+			alloc-ranges = <0x0 0x0 0x0 0xffffffff>;
+			alignment = <0x0 0x400000>;
+			size = <0x0 0x2000000>;
+			reusable;
+		};
+
+		adsp_heap_mem: adsp-heap-region {
+			compatible = "shared-dma-pool";
+			alloc-ranges = <0x0 0x0 0x0 0xffffffff>;
+			alignment = <0x0 0x400000>;
+			size = <0x0 0x1000000>;
+			reusable;
+		};
+	};
+};
+
 &tlmm {
+	fingerprint_default: fingerprint-default-state {
+		pins = "gpio18";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+		output-low;
+	};
+
 	nfc_default: nfc-default-state {
 		irq-pins {
 			pins = "gpio7", "gpio9";
@@ -288,5 +325,57 @@
 		compatible = "qcom,ipa-smmu-uc-cb";
 		iommus = <&apps_smmu 0x442 0x0>;
 		qcom,iommu-dma-addr-pool = <0x40000000 0x20000000>;
+	};
+
+	qcom,dma-heaps {
+		compatible = "qcom,dma-heaps";
+
+		qcom,qseecom {
+			qcom,dma-heap-name = "qcom,qseecom";
+			qcom,dma-heap-type = <2>; /* CMA */
+			memory-region = <&qseecom_mem>;
+		};
+
+		qcom,qseecom_ta {
+			qcom,dma-heap-name = "qcom,qseecom-ta";
+			qcom,dma-heap-type = <2>;
+			memory-region = <&qseecom_ta_mem>;
+		};
+
+		qcom,adsp {
+			qcom,dma-heap-name = "qcom,adsp";
+			qcom,dma-heap-type = <2>;
+			memory-region = <&adsp_heap_mem>;
+		};
+	};
+
+	qseecom@c1700000 {
+		compatible = "qcom,qseecom";
+		reg = <0x0 0xc1700000 0x0 0x4700000>;
+		reg-names = "secapp-region";
+		memory-region = <&qseecom_mem>;
+		qcom,hlos-num-ce-hw-instances = <1>;
+		qcom,hlos-ce-hw-instance = <0>;
+		qcom,qsee-ce-hw-instance = <0>;
+		qcom,disk-encrypt-pipe-pair = <2>;
+		qcom,support-fde;
+		qcom,no-clock-support;
+		qcom,fde-key-size;
+		qcom,appsbl-qseecom-support;
+		qcom,commonlib64-loaded-by-uefi;
+		qcom,qsee-reentrancy-support = <2>;
+	};
+
+	/* the images are read by the secure world, over its own SPI bus */
+	fingerprint {
+		compatible = "etspi,et7xx";
+		vdd-supply = <&vreg_l11e>;
+		sleep-gpios = <&tlmm 18 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&fingerprint_default>;
+		etspi-chipid = "ET713";
+		etspi-modelinfo = "A526";
+		etspi-position = "11.81,-0.02,9.10,9.10,14.80,14.80,12.00,12.00,5.00";
+		etspi-rb = "547,-1,-1,FFFFFF";
 	};
 };
