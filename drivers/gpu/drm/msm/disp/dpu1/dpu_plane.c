@@ -19,6 +19,7 @@
 
 #include "msm_drv.h"
 #include "dpu_kms.h"
+#include "dpu_encoder.h"
 #include "dpu_formats.h"
 #include "dpu_hw_sspp.h"
 #include "dpu_trace.h"
@@ -116,7 +117,7 @@ static struct dpu_kms *_dpu_plane_get_kms(struct drm_plane *plane)
 static u64 _dpu_plane_calc_bw(const struct dpu_mdss_cfg *catalog,
 	const struct dpu_format *fmt,
 	const struct drm_display_mode *mode,
-	struct dpu_sw_pipe_cfg *pipe_cfg)
+	struct dpu_sw_pipe_cfg *pipe_cfg, bool cmd_mode)
 {
 	int src_width, src_height, dst_height, fps;
 	u64 plane_pixel_rate, plane_bit_rate;
@@ -141,6 +142,14 @@ static u64 _dpu_plane_calc_bw(const struct dpu_mdss_cfg *catalog,
 	plane_bit_rate = plane_pixel_rate * fmt->bpp;
 
 	plane_bw = plane_bit_rate * scale_factor;
+
+	/*
+	 * A command mode panel has no blanking to fill the pipe in: the transfer
+	 * starts once the first lines are there. It has to be done before the
+	 * next refresh, so count on a quarter more than the average rate.
+	 */
+	if (cmd_mode)
+		return plane_bw + (plane_bw >> 2);
 
 	plane_prefill_bw = plane_bw * hw_latency_lines;
 
@@ -791,6 +800,8 @@ static int dpu_plane_atomic_check_pipe(struct dpu_plane *pdpu,
 static int dpu_plane_atomic_check(struct drm_plane *plane,
 				  struct drm_atomic_state *state)
 {
+	struct drm_encoder *encoder;
+	bool cmd_mode = false;
 	struct drm_plane_state *new_plane_state = drm_atomic_get_new_plane_state(state,
 										 plane);
 	int ret = 0, min_scale;
@@ -954,6 +965,22 @@ static int dpu_plane_atomic_check(struct drm_plane *plane,
 
 	pstate->rotation = rotation;
 	pstate->needs_qos_remap = drm_atomic_crtc_needs_modeset(crtc_state);
+
+	/* The check of the CRTC, which comes next, needs these for the new state */
+	drm_for_each_encoder_mask(encoder, plane->dev, crtc_state->encoder_mask)
+		cmd_mode |= dpu_encoder_get_intf_mode(encoder) == INTF_MODE_CMD;
+
+	pstate->plane_fetch_bw = _dpu_plane_calc_bw(pdpu->catalog, fmt, &crtc_state->adjusted_mode,
+						    pipe_cfg, cmd_mode);
+	pstate->plane_clk = _dpu_plane_calc_clk(&crtc_state->adjusted_mode, pipe_cfg);
+
+	if (r_pipe->sspp) {
+		pstate->plane_fetch_bw += _dpu_plane_calc_bw(pdpu->catalog, fmt,
+							     &crtc_state->adjusted_mode,
+							     r_pipe_cfg, cmd_mode);
+		pstate->plane_clk = max(pstate->plane_clk,
+					_dpu_plane_calc_clk(&crtc_state->adjusted_mode, r_pipe_cfg));
+	}
 
 	return 0;
 }
@@ -1149,17 +1176,6 @@ static void dpu_plane_sspp_atomic_update(struct drm_plane *plane)
 
 	if (pstate->needs_qos_remap)
 		pstate->needs_qos_remap = false;
-
-	pstate->plane_fetch_bw = _dpu_plane_calc_bw(pdpu->catalog, fmt,
-						    &crtc->mode, pipe_cfg);
-
-	pstate->plane_clk = _dpu_plane_calc_clk(&crtc->mode, pipe_cfg);
-
-	if (r_pipe->sspp) {
-		pstate->plane_fetch_bw += _dpu_plane_calc_bw(pdpu->catalog, fmt, &crtc->mode, r_pipe_cfg);
-
-		pstate->plane_clk = max(pstate->plane_clk, _dpu_plane_calc_clk(&crtc->mode, r_pipe_cfg));
-	}
 }
 
 static void _dpu_plane_atomic_disable(struct drm_plane *plane)
