@@ -84,6 +84,8 @@
 #define   TYPE1_QC20		BIT(6)
 
 #define SAFE_CURRENT_MA		500
+#define WARM_INPUT_MA		1200	/* while Android asks to stay cool */
+#define WARM_CHARGE_MA		1000
 #define FLOAT_MAX_MV		4380
 #define RECHARGE_UV		4310000
 #define EMPTY_UV		3200000
@@ -114,7 +116,7 @@ static const struct { int cycles, float_mv; } ageing[] = {
 struct sm5714 {
 	struct device *dev;
 	struct i2c_client *chg, *fg, *muic;
-	struct iio_channel *bat_therm;
+	struct iio_channel *bat_therm, *chg_therm;
 	struct power_supply *battery, *usb, *ac;
 	struct wakeup_source *ws;
 	struct delayed_work work;
@@ -129,6 +131,8 @@ struct sm5714 {
 	int full_soc;			/* what was measured when last full */
 	int capacity;			/* percent, as reported */
 	int vbat_uv, temp, cycles;
+	bool paused;			/* Android wants the phone to run on the plug */
+	int cool_level;			/* 100 = no limit */
 };
 
 static int sm5714_sram(struct sm5714 *sm, u8 addr)
@@ -267,7 +271,8 @@ static void sm5714_control(struct sm5714 *sm, int st2, bool have_therm)
 	};
 	int input = limit[sm->plug].input, charge = limit[sm->plug].charge;
 	int float_mv = zones[sm->zone].float_mv, i;
-	bool on = sm->plug != PLUG_NONE && sm->present && zones[sm->zone].charge_ma;
+	bool on = sm->plug != PLUG_NONE && sm->present && zones[sm->zone].charge_ma &&
+		  !sm->paused;
 
 	for (i = 0; i < ARRAY_SIZE(ageing); i++) {
 		if (sm->cycles >= ageing[i].cycles) {
@@ -278,6 +283,9 @@ static void sm5714_control(struct sm5714 *sm, int st2, bool have_therm)
 	if (!have_therm) {
 		input = min(input, SAFE_CURRENT_MA);
 		charge = min(charge, SAFE_CURRENT_MA);
+	} else if (sm->cool_level < 100) {
+		input = min(input, WARM_INPUT_MA);
+		charge = min(charge, WARM_CHARGE_MA);
 	}
 	if (on)
 		charge = min(charge, zones[sm->zone].charge_ma);
@@ -557,6 +565,85 @@ static const struct power_supply_desc sm5714_battery_desc = {
 	.get_property = sm5714_battery_get,
 };
 
+/* The names that Samsung's kernels and therefore Android's services use */
+static ssize_t batt_slate_mode_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct sm5714 *sm = power_supply_get_drvdata(dev_get_drvdata(dev));
+
+	return sysfs_emit(buf, "%d\n", sm->paused);
+}
+
+static ssize_t batt_slate_mode_store(struct device *dev, struct device_attribute *attr,
+				     const char *buf, size_t count)
+{
+	struct sm5714 *sm = power_supply_get_drvdata(dev_get_drvdata(dev));
+	unsigned int val;
+	int ret = kstrtouint(buf, 0, &val);
+
+	if (ret)
+		return ret;
+
+	mutex_lock(&sm->lock);
+	sm->paused = val;
+	mutex_unlock(&sm->lock);
+	mod_delayed_work(system_freezable_power_efficient_wq, &sm->work, 0);
+
+	return count;
+}
+static DEVICE_ATTR_RW(batt_slate_mode);
+
+static ssize_t siop_level_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct sm5714 *sm = power_supply_get_drvdata(dev_get_drvdata(dev));
+
+	return sysfs_emit(buf, "%d\n", sm->cool_level);
+}
+
+static ssize_t siop_level_store(struct device *dev, struct device_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct sm5714 *sm = power_supply_get_drvdata(dev_get_drvdata(dev));
+	unsigned int val;
+	int ret = kstrtouint(buf, 0, &val);
+
+	if (ret)
+		return ret;
+	if (val > 100)
+		return -EINVAL;
+
+	mutex_lock(&sm->lock);
+	sm->cool_level = val;
+	mutex_unlock(&sm->lock);
+	mod_delayed_work(system_freezable_power_efficient_wq, &sm->work, 0);
+
+	return count;
+}
+static DEVICE_ATTR_RW(siop_level);
+
+static ssize_t chg_temp_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct sm5714 *sm = power_supply_get_drvdata(dev_get_drvdata(dev));
+	int ret, val;
+
+	if (!sm->chg_therm)
+		return -ENODEV;
+
+	ret = iio_read_channel_processed(sm->chg_therm, &val);
+	if (ret < 0)
+		return ret;
+
+	return sysfs_emit(buf, "%d\n", val / 100);
+}
+static DEVICE_ATTR_RO(chg_temp);
+
+static struct attribute *sm5714_battery_attrs[] = {
+	&dev_attr_batt_slate_mode.attr,
+	&dev_attr_siop_level.attr,
+	&dev_attr_chg_temp.attr,
+	NULL
+};
+ATTRIBUTE_GROUPS(sm5714_battery);
+
 static const struct power_supply_desc sm5714_usb_desc = {
 	.name = "usb",
 	.type = POWER_SUPPLY_TYPE_USB,
@@ -603,7 +690,10 @@ static int sm5714_probe(struct i2c_client *client)
 	/* 1 = masked: only plug, end of charge and trouble are of interest */
 	static const u8 chg_mask[CHG_NUM_INT] = { 0xf8, 0x13, 0xfd, 0xff, 0xff };
 	struct device *dev = &client->dev;
-	struct power_supply_config cfg = { .of_node = dev->of_node };
+	struct power_supply_config cfg = {
+		.of_node = dev->of_node,
+		.attr_grp = sm5714_battery_groups,
+	};
 	struct sm5714 *sm;
 	int ret, i;
 
@@ -629,6 +719,9 @@ static int sm5714_probe(struct i2c_client *client)
 		dev_warn(dev, "no thermistor, charging stays at %d mA\n", SAFE_CURRENT_MA);
 		sm->bat_therm = NULL;
 	}
+	sm->chg_therm = devm_iio_channel_get(dev, "charger");
+	if (IS_ERR(sm->chg_therm))
+		sm->chg_therm = NULL;
 
 	ret = i2c_smbus_read_word_data(sm->fg, FG_SYSTEM_STATUS);
 	if (ret < 0)
@@ -644,14 +737,17 @@ static int sm5714_probe(struct i2c_client *client)
 	sm->zone = ZONE_NORMAL;
 	sm->capacity = -1;
 	sm->full_soc = 1000;
+	sm->cool_level = 100;
 	sm->present = true;
 	sm->status = POWER_SUPPLY_STATUS_UNKNOWN;
 	sm->temp = 250;
 
 	cfg.drv_data = sm;
+	INIT_DELAYED_WORK(&sm->work, sm5714_work);
 	sm->battery = devm_power_supply_register(dev, &sm5714_battery_desc, &cfg);
 	if (IS_ERR(sm->battery))
 		return dev_err_probe(dev, PTR_ERR(sm->battery), "cannot register the battery\n");
+	cfg.attr_grp = NULL;
 	sm->usb = devm_power_supply_register(dev, &sm5714_usb_desc, &cfg);
 	if (IS_ERR(sm->usb))
 		return PTR_ERR(sm->usb);
@@ -662,7 +758,6 @@ static int sm5714_probe(struct i2c_client *client)
 	sm->ws = wakeup_source_register(dev, "sm5714-charging");
 	if (!sm->ws)
 		return -ENOMEM;
-	INIT_DELAYED_WORK(&sm->work, sm5714_work);
 
 	if (client->irq > 0) {
 		for (i = 0; i < CHG_NUM_INT; i++)
