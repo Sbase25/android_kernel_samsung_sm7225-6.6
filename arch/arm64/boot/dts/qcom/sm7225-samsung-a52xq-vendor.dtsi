@@ -59,6 +59,46 @@
 	glink-edge {
 		fastrpc {
 			/delete-property/ qcom,non-secure-domain;
+
+			compute-cb@1 {
+				dma-coherent;
+				qcom,iommu-faults = "stall-disable", "HUPCF";
+			};
+
+			compute-cb@2 {
+				dma-coherent;
+				qcom,iommu-faults = "stall-disable", "HUPCF";
+			};
+
+			compute-cb@3 {
+				dma-coherent;
+				qcom,iommu-faults = "stall-disable", "HUPCF";
+			};
+
+			compute-cb@4 {
+				dma-coherent;
+				qcom,iommu-faults = "stall-disable", "HUPCF";
+			};
+
+			compute-cb@5 {
+				dma-coherent;
+				qcom,iommu-faults = "stall-disable", "HUPCF";
+			};
+
+			compute-cb@6 {
+				dma-coherent;
+				qcom,iommu-faults = "stall-disable", "HUPCF";
+			};
+
+			compute-cb@7 {
+				dma-coherent;
+				qcom,iommu-faults = "stall-disable", "HUPCF";
+			};
+
+			compute-cb@8 {
+				dma-coherent;
+				qcom,iommu-faults = "stall-disable", "HUPCF";
+			};
 		};
 	};
 };
@@ -391,5 +431,51 @@
 		etspi-modelinfo = "A526";
 		etspi-position = "11.81,-0.02,9.10,9.10,14.80,14.80,12.00,12.00,5.00";
 		etspi-rb = "547,-1,-1,FFFFFF";
+	};
+};
+
+/* bluetooth calls and music go from the ADSP to the bluetooth chip over SLIMbus */
+&soc {
+	slimbam: dma-controller@3a84000 {
+		compatible = "qcom,bam-v1.7.4", "qcom,bam-v1.7.0";
+		qcom,controlled-remotely;
+		reg = <0x0 0x3a84000 0x0 0x2a000>;
+		num-channels = <31>;
+		interrupts = <GIC_SPI 164 IRQ_TYPE_LEVEL_HIGH>;
+		#dma-cells = <1>;
+		qcom,ee = <1>;
+		qcom,num-ees = <2>;
+		iommus = <&apps_smmu 0x1026 0x0>;
+	};
+
+	slim-ngd@3ac0000 {
+		compatible = "qcom,slim-ngd-v2.1.0";
+		reg = <0x0 0x3ac0000 0x0 0x2c000>;
+		interrupts = <GIC_SPI 163 IRQ_TYPE_LEVEL_HIGH>;
+		dmas = <&slimbam 3>, <&slimbam 4>;
+		dma-names = "rx", "tx";
+		iommus = <&apps_smmu 0x1026 0x0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		slim@1 {
+			reg = <1>;
+			#address-cells = <2>;
+			#size-cells = <0>;
+
+			codec@1,0 {
+				compatible = "slim217,220";
+				reg = <1 0>;
+			};
+		};
+	};
+
+	/* clocks and wake-ups the compute DSP asks for */
+	cdsp-rm {
+		compatible = "qcom,msm-cdsp-rm";
+		qcom,qos-latency-us = <70>;
+		qcom,qos-maxhold-ms = <20>;
+		qcom,compute-cx-limit-en;
+		qcom,compute-priority-mode = <2>;
 	};
 };
