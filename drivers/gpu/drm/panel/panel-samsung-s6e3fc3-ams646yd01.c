@@ -27,7 +27,32 @@
 #include <drm/drm_modes.h>
 #include <drm/drm_panel.h>
 
-#define AMS646YD01_MAX_BRIGHTNESS	1023
+/* Level 0 to 255 of Android to what the panel wants, 2 to 420 nits */
+static const u16 ams646yd01_dbv[] = {
+	2, 3, 4, 5, 7, 8, 10, 12, 13, 15, 17, 19,
+	21, 24, 26, 28, 30, 32, 35, 37, 40, 42, 45, 47,
+	50, 52, 55, 58, 60, 63, 66, 69, 71, 74, 77, 80,
+	83, 86, 89, 92, 95, 98, 101, 104, 107, 110, 113, 116,
+	119, 123, 126, 129, 132, 136, 139, 142, 146, 149, 152, 156,
+	159, 162, 166, 169, 173, 176, 180, 183, 187, 190, 194, 197,
+	201, 205, 208, 212, 215, 219, 223, 227, 230, 234, 238, 241,
+	245, 249, 253, 257, 260, 264, 268, 272, 276, 280, 283, 287,
+	291, 295, 299, 303, 307, 311, 315, 319, 323, 327, 331, 335,
+	339, 343, 347, 351, 355, 360, 364, 368, 372, 376, 380, 384,
+	389, 393, 397, 401, 405, 410, 414, 418, 422, 427, 431, 435,
+	440, 444, 448, 453, 457, 461, 465, 470, 474, 478, 483, 487,
+	491, 496, 500, 504, 509, 513, 518, 522, 526, 531, 535, 540,
+	544, 549, 553, 558, 562, 567, 571, 576, 580, 585, 589, 594,
+	598, 603, 608, 612, 617, 621, 626, 631, 635, 640, 644, 649,
+	654, 658, 663, 668, 672, 677, 682, 686, 691, 696, 701, 705,
+	710, 715, 720, 724, 729, 734, 739, 744, 748, 753, 758, 763,
+	768, 772, 777, 782, 787, 792, 797, 802, 807, 811, 816, 821,
+	826, 831, 836, 841, 846, 851, 856, 861, 866, 871, 876, 881,
+	886, 891, 896, 901, 906, 911, 916, 921, 926, 931, 936, 941,
+	946, 951, 956, 961, 967, 972, 977, 982, 987, 992, 997, 1002,
+	1008, 1013, 1018, 1023,
+};
+#define AMS646YD01_MAX_BRIGHTNESS	(ARRAY_SIZE(ams646yd01_dbv) - 1)
 
 /*
  * High brightness mode, 425 to 800 nits. Samsung's user space counts these
@@ -338,8 +363,9 @@ static const struct drm_panel_funcs ams646yd01_panel_funcs = {
 	.get_modes = ams646yd01_get_modes,
 };
 
-static int ams646yd01_write_brightness(struct ams646yd01 *ctx, u16 level, bool leave_mask)
+static int ams646yd01_write_brightness(struct ams646yd01 *ctx, unsigned int step, bool leave_mask)
 {
+	const u16 level = ams646yd01_dbv[min_t(unsigned int, step, AMS646YD01_MAX_BRIGHTNESS)];
 	const u8 dbv[] = { MIPI_DCS_SET_DISPLAY_BRIGHTNESS, level >> 8, level & 0xff };
 	/* No smooth dimming while the finger mask goes away */
 	const u8 dimming[] = { 0x63, leave_mask ? 0x20 : 0x60 };
@@ -439,11 +465,11 @@ static u8 ams646yd01_low_power_level(struct ams646yd01 *ctx)
 {
 	int level = backlight_get_brightness(ctx->panel.backlight);
 
-	if (level < 8)
+	if (level < 11)
 		return 0x27;
-	if (level < 32)
+	if (level < 31)
 		return 0x26;
-	if (level < 80)
+	if (level < 54)
 		return 0x25;
 
 	return 0x24;
@@ -676,8 +702,8 @@ static const struct backlight_ops ams646yd01_bl_ops = {
 
 static const struct backlight_properties ams646yd01_bl_props = {
 	.type = BACKLIGHT_RAW,
-	.scale = BACKLIGHT_SCALE_NON_LINEAR,
-	.brightness = 300,
+	.scale = BACKLIGHT_SCALE_LINEAR,
+	.brightness = 95,
 	.max_brightness = AMS646YD01_MAX_BRIGHTNESS,
 };
 
