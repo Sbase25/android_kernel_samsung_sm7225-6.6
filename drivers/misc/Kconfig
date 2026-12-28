@@ -598,6 +598,17 @@ config ET7XX_FP
 	  To compile this driver as a module, choose M here: the module
 	  will be called et7xx_fp.
 
+config SAMSUNG_DC_VIBRATOR
+	tristate "Vibration motor on a GPIO for Samsung phones"
+	depends on OF && GPIOLIB
+	help
+	  The vibration motor of Samsung phones like the Galaxy A52, which
+	  only has an on/off line. Android's vibrator service of Samsung
+	  devices drives it through /sys/class/timed_output/vibrator.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called samsung_dc_vibrator.
+
 source "drivers/misc/c2port/Kconfig"
 source "drivers/misc/eeprom/Kconfig"
 source "drivers/misc/cb710/Kconfig"

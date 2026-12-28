@@ -73,6 +73,29 @@
 		};
 	};
 
+	hall-sensor {
+		compatible = "gpio-keys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&hall_default>;
+
+		switch-lid {
+			label = "flip_cover";
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_LID>;
+			gpios = <&tlmm 100 GPIO_ACTIVE_LOW>;
+			debounce-interval = <10>;
+			wakeup-source;
+		};
+	};
+
+	vibrator {
+		compatible = "samsung,dc-vibrator";
+		pinctrl-names = "default";
+		pinctrl-0 = <&vibrator_default>;
+		enable-gpios = <&tlmm 17 GPIO_ACTIVE_HIGH>;
+		samsung,motor-type = "COINDC";
+	};
+
 	/* inside sec_debug_mem: shared with the bootloader and the vendor kernel */
 	last-kmsg@b1200000 {
 		compatible = "samsung,last-kmsg";
@@ -441,6 +464,21 @@
 
 &tlmm {
 	gpio-reserved-ranges = <13 4>, <86 2>;
+
+	hall_default: hall-default-state {
+		pins = "gpio100";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	vibrator_default: vibrator-default-state {
+		pins = "gpio17";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-low;
+	};
 
 	charger_int_pin: charger-int-state {
 		pins = "gpio84";
