@@ -421,18 +421,9 @@ put_node:
 	of_node_put(np);
 }
 
-static void msm_mdss_release_splash(void)
+static void msm_mdss_put_splash_clocks(void)
 {
 	int i;
-	u32 val;
-
-	if (!a52_splash.base)
-		return;
-
-	val = readl(a52_splash.base + A52_VBIF_XIN_HALT_CTRL0);
-	writel(val & ~A52_VBIF_XINS, a52_splash.base + A52_VBIF_XIN_HALT_CTRL0);
-	iounmap(a52_splash.base);
-	a52_splash.base = NULL;
 
 	for (i = ARRAY_SIZE(a52_splash.clocks) - 1; i >= 0; i--) {
 		clk_disable_unprepare(a52_splash.clocks[i]);
@@ -440,9 +431,47 @@ static void msm_mdss_release_splash(void)
 	}
 }
 
+/*
+ * The display block still holds the work of the boot loader. Asserting its
+ * reset stops the whole chip in about one of ten boots then, even with all
+ * traffic to the memory halted. Switch the power off and on instead. That is
+ * what happens whenever the screen goes dark, and it clears everything too.
+ */
+static int msm_mdss_restart(struct device *dev)
+{
+	void __iomem *regs = a52_splash.base;
+	int ret;
+	u32 val;
+
+	ret = pm_runtime_resume_and_get(dev);
+	if (ret)
+		return ret;
+	msm_mdss_put_splash_clocks();
+	pm_runtime_put_sync_suspend(dev);
+
+	ret = pm_runtime_resume_and_get(dev);
+	if (ret)
+		return ret;
+	val = readl(regs + A52_VBIF_XIN_HALT_CTRL0);
+	if (val & A52_VBIF_XINS) {
+		dev_warn(dev, "the display block kept its power\n");
+		writel(val & ~A52_VBIF_XINS, regs + A52_VBIF_XIN_HALT_CTRL0);
+	}
+	pm_runtime_put_sync_suspend(dev);
+
+	iounmap(regs);
+	a52_splash.base = NULL;
+
+	return 0;
+}
+
 static int msm_mdss_reset(struct device *dev)
 {
 	struct reset_control *reset;
+
+	/* see msm_mdss_restart() */
+	if (a52_splash.base)
+		return 0;
 
 	reset = reset_control_get_optional_exclusive(dev, NULL);
 	if (!reset) {
@@ -460,7 +489,6 @@ static int msm_mdss_reset(struct device *dev)
 	 */
 	msleep(20);
 	reset_control_deassert(reset);
-	msm_mdss_release_splash();
 
 	reset_control_put(reset);
 
@@ -604,6 +632,14 @@ static int mdss_probe(struct platform_device *pdev)
 		return PTR_ERR(mdss);
 
 	platform_set_drvdata(pdev, mdss);
+
+	if (a52_splash.base) {
+		ret = msm_mdss_restart(dev);
+		if (ret) {
+			msm_mdss_destroy(mdss);
+			return ret;
+		}
+	}
 
 	/*
 	 * MDP5/DPU based devices don't have a flat hierarchy. There is a top
