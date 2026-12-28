@@ -11,6 +11,9 @@
 	aliases {
 		/* the sound card looks for the amplifiers by the name 18-004c */
 		i2c18 = &i2c_spk;
+		/* the numbers of the SoundWire buses */
+		swr1 = &rx_swr_master;
+		swr2 = &tx_swr_master;
 	};
 };
 
