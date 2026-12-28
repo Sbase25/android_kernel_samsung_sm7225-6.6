@@ -122,6 +122,8 @@
 #define SM6350_LMX	3
 #define SM6350_MSS	4
 #define SM6350_MX	5
+#define SM6350_CX_AO	6
+#define SM6350_MX_AO	7
 
 /* SM8150 Power Domain Indexes */
 #define SM8150_MSS	0

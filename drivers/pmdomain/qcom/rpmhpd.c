@@ -11,6 +11,8 @@
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/pm_opp.h>
+#include <linux/regulator/driver.h>
+#include <linux/regulator/of_regulator.h>
 #include <soc/qcom/cmd-db.h>
 #include <soc/qcom/rpmh.h>
 #include <dt-bindings/power/qcom-rpmpd.h>
@@ -40,6 +42,8 @@
  * @addr:		Resource address as looped up using resource name from
  *			cmd-db
  * @state_synced:	Indicator that sync_state has been invoked for the rpmhpd resource
+ * @rail_level:		level that the users of the rail's regulator ask for
+ * @child_level:	level that the regulator of a child's rail needs here
  */
 struct rpmhpd {
 	struct device	*dev;
@@ -56,6 +60,8 @@ struct rpmhpd {
 	const char	*res_name;
 	u32		addr;
 	bool		state_synced;
+	unsigned int	rail_level;
+	unsigned int	child_level;
 };
 
 struct rpmhpd_desc {
@@ -331,6 +337,8 @@ static struct rpmhpd *sm6350_rpmhpds[] = {
 	[SM6350_LMX] = &lmx,
 	[SM6350_MSS] = &mss,
 	[SM6350_MX] = &mx,
+	[SM6350_CX_AO] = &cx_ao_w_mx_parent,
+	[SM6350_MX_AO] = &mx_ao,
 };
 
 static const struct rpmhpd_desc sm6350_desc = {
@@ -592,6 +600,30 @@ static int rpmhpd_send_corner(struct rpmhpd *pd, int state,
 		return rpmh_write_async(pd->dev, state, &cmd, 1);
 }
 
+static unsigned int rpmhpd_level_to_corner(struct rpmhpd *pd, unsigned int level)
+{
+	unsigned int i;
+
+	for (i = 0; i < pd->level_count; i++)
+		if (level <= pd->level[i])
+			break;
+
+	/*
+	 * If the level requested is more than that supported by the
+	 * max corner, just set it to max anyway.
+	 */
+	if (i == pd->level_count)
+		i--;
+
+	return i;
+}
+
+/* The corner for the regulators, which stays when the domain is off */
+static unsigned int rpmhpd_rail_corner(struct rpmhpd *pd)
+{
+	return rpmhpd_level_to_corner(pd, max(pd->rail_level, pd->child_level));
+}
+
 static void to_active_sleep(struct rpmhpd *pd, unsigned int corner,
 			    unsigned int *active, unsigned int *sleep)
 {
@@ -619,7 +651,9 @@ static int rpmhpd_aggregate_corner(struct rpmhpd *pd, unsigned int corner)
 	unsigned int active_corner, sleep_corner;
 	unsigned int this_active_corner = 0, this_sleep_corner = 0;
 	unsigned int peer_active_corner = 0, peer_sleep_corner = 0;
-	unsigned int peer_enabled_corner;
+	unsigned int peer_enabled_corner = 0;
+
+	corner = max(corner, rpmhpd_rail_corner(pd));
 
 	if (pd->state_synced) {
 		to_active_sleep(pd, corner, &this_active_corner, &this_sleep_corner);
@@ -629,8 +663,10 @@ static int rpmhpd_aggregate_corner(struct rpmhpd *pd, unsigned int corner)
 		this_sleep_corner = pd->level_count - 1;
 	}
 
-	if (peer && peer->enabled) {
-		peer_enabled_corner = max(peer->corner, peer->enable_corner);
+	if (peer) {
+		if (peer->enabled)
+			peer_enabled_corner = max(peer->corner, peer->enable_corner);
+		peer_enabled_corner = max(peer_enabled_corner, rpmhpd_rail_corner(peer));
 		to_active_sleep(peer, peer_enabled_corner, &peer_active_corner,
 				&peer_sleep_corner);
 	}
@@ -699,20 +735,12 @@ static int rpmhpd_set_performance_state(struct generic_pm_domain *domain,
 					unsigned int level)
 {
 	struct rpmhpd *pd = domain_to_rpmhpd(domain);
-	int ret = 0, i;
+	unsigned int i;
+	int ret = 0;
 
 	mutex_lock(&rpmhpd_lock);
 
-	for (i = 0; i < pd->level_count; i++)
-		if (level <= pd->level[i])
-			break;
-
-	/*
-	 * If the level requested is more than that supported by the
-	 * max corner, just set it to max anyway.
-	 */
-	if (i == pd->level_count)
-		i--;
+	i = rpmhpd_level_to_corner(pd, level);
 
 	if (pd->enabled) {
 		/* Ensure that the domain isn't turn off */
@@ -785,6 +813,159 @@ static int rpmhpd_update_level_mapping(struct rpmhpd *rpmhpd)
 	return 0;
 }
 
+/*
+ * The clock controllers ask for the voltage level of each clock rate with a
+ * regulator. Offer one for the rails that have a node for it. One microvolt is
+ * one level of dt-bindings/power/qcom,rpmhpd.h.
+ *
+ * These votes do not go through the power domain core, because that turns a
+ * domain off during system suspend even when a clock is still running.
+ */
+struct rpmhpd_rail {
+	struct regulator_desc desc;
+	struct rpmhpd *pd;
+	unsigned int level;
+	bool enabled;
+};
+
+static int rpmhpd_refresh(struct rpmhpd *pd)
+{
+	return rpmhpd_aggregate_corner(pd, pd->enabled ?
+				       max(pd->corner, pd->enable_corner) : 0);
+}
+
+static int rpmhpd_rail_vote(struct rpmhpd_rail *rail, bool enabled, unsigned int level)
+{
+	struct rpmhpd *pd = rail->pd;
+	struct rpmhpd *parent = pd->parent ? domain_to_rpmhpd(pd->parent) : NULL;
+	unsigned int old, new = 0;
+	int ret = 0;
+
+	mutex_lock(&rpmhpd_lock);
+
+	old = pd->rail_level;
+	if (enabled)
+		new = max(level, pd->level[pd->enable_corner]);
+
+	/* The parent rail goes up first and down last */
+	if (parent && new > old) {
+		parent->child_level = new;
+		ret = rpmhpd_refresh(parent);
+	}
+	if (!ret && new != old) {
+		pd->rail_level = new;
+		ret = rpmhpd_refresh(pd);
+	}
+	if (parent && !ret && new < old) {
+		parent->child_level = new;
+		ret = rpmhpd_refresh(parent);
+	}
+	if (!ret) {
+		rail->enabled = enabled;
+		rail->level = level;
+	}
+
+	mutex_unlock(&rpmhpd_lock);
+
+	return ret;
+}
+
+static int rpmhpd_rail_enable(struct regulator_dev *rdev)
+{
+	struct rpmhpd_rail *rail = rdev_get_drvdata(rdev);
+
+	return rpmhpd_rail_vote(rail, true, rail->level);
+}
+
+static int rpmhpd_rail_disable(struct regulator_dev *rdev)
+{
+	struct rpmhpd_rail *rail = rdev_get_drvdata(rdev);
+
+	return rpmhpd_rail_vote(rail, false, rail->level);
+}
+
+static int rpmhpd_rail_is_enabled(struct regulator_dev *rdev)
+{
+	struct rpmhpd_rail *rail = rdev_get_drvdata(rdev);
+
+	return rail->enabled;
+}
+
+static int rpmhpd_rail_set_level(struct regulator_dev *rdev, int min_uv, int max_uv,
+				 unsigned int *selector)
+{
+	struct rpmhpd_rail *rail = rdev_get_drvdata(rdev);
+
+	return rpmhpd_rail_vote(rail, rail->enabled, min_uv);
+}
+
+static int rpmhpd_rail_get_level(struct regulator_dev *rdev)
+{
+	struct rpmhpd_rail *rail = rdev_get_drvdata(rdev);
+
+	return rail->level;
+}
+
+static const struct regulator_ops rpmhpd_rail_ops = {
+	.enable = rpmhpd_rail_enable,
+	.disable = rpmhpd_rail_disable,
+	.is_enabled = rpmhpd_rail_is_enabled,
+	.set_voltage = rpmhpd_rail_set_level,
+	.get_voltage = rpmhpd_rail_get_level,
+};
+
+static int rpmhpd_register_rails(struct device *dev, const struct rpmhpd_desc *desc)
+{
+	struct device_node *np;
+	int i, ret = 0;
+
+	np = of_get_child_by_name(dev->of_node, "regulators");
+	if (!np)
+		return 0;
+
+	for (i = 0; i < desc->num_pds; i++) {
+		struct regulator_config config = { .dev = dev };
+		struct device_node *child;
+		struct regulator_dev *rdev;
+		struct rpmhpd_rail *rail;
+
+		if (!desc->rpmhpds[i])
+			continue;
+
+		child = of_get_child_by_name(np, desc->rpmhpds[i]->pd.name);
+		if (!child)
+			continue;
+
+		rail = devm_kzalloc(dev, sizeof(*rail), GFP_KERNEL);
+		if (!rail) {
+			of_node_put(child);
+			ret = -ENOMEM;
+			break;
+		}
+
+		rail->pd = desc->rpmhpds[i];
+		rail->desc.name = rail->pd->pd.name;
+		rail->desc.type = REGULATOR_VOLTAGE;
+		rail->desc.owner = THIS_MODULE;
+		rail->desc.ops = &rpmhpd_rail_ops;
+
+		config.driver_data = rail;
+		config.of_node = child;
+		config.init_data = of_get_regulator_init_data(dev, child, &rail->desc);
+
+		rdev = devm_regulator_register(dev, &rail->desc, &config);
+		of_node_put(child);
+		if (IS_ERR(rdev)) {
+			ret = PTR_ERR(rdev);
+			break;
+		}
+	}
+
+	of_node_put(np);
+
+	return ret;
+}
+
 static int rpmhpd_probe(struct platform_device *pdev)
 {
 	int i, ret;
@@ -851,6 +1032,10 @@ static int rpmhpd_probe(struct platform_device *pdev)
 			pm_genpd_add_subdomain(rpmhpds[i]->parent,
 					       &rpmhpds[i]->pd);
 	}
+
+	ret = rpmhpd_register_rails(dev, desc);
+	if (ret)
+		return ret;
 
 	return of_genpd_add_provider_onecell(pdev->dev.of_node, data);
 }
