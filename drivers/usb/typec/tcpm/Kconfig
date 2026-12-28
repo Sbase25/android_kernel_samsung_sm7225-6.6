@@ -63,6 +63,18 @@ config TYPEC_FUSB302
 	  Type-C Port Controller Manager to provide USB PD and USB
 	  Type-C functionalities.
 
+config TYPEC_SM5714
+	tristate "Silicon Mitus SM5714 USB Type-C driver"
+	depends on I2C
+	depends on REGULATOR
+	help
+	  The USB Type-C and Power Delivery part of the SM5714 in Samsung
+	  phones like the Galaxy A52 5G: accessories on the phone and more
+	  than 5 V from a charger.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called sm5714_typec.
+
 config TYPEC_WCOVE
 	tristate "Intel WhiskeyCove PMIC USB Type-C PHY driver"
 	depends on ACPI
