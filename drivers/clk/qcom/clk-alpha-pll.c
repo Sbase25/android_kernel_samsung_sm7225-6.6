@@ -99,6 +99,7 @@ const u8 clk_alpha_pll_regs[][PLL_OFF_MAX_REGS] = {
 	},
 	[CLK_ALPHA_PLL_TYPE_FABIA] =  {
 		[PLL_OFF_L_VAL] = 0x04,
+		[PLL_OFF_CAL_L_VAL] = 0x08,
 		[PLL_OFF_USER_CTL] = 0x0c,
 		[PLL_OFF_USER_CTL_U] = 0x10,
 		[PLL_OFF_CONFIG_CTL] = 0x14,
@@ -342,6 +343,7 @@ EXPORT_SYMBOL_GPL(clk_alpha_pll_regs);
 #define PLL_STANDBY		0x0
 #define PLL_RUN			0x1
 #define PLL_OUT_MASK		0x7
+#define FABIA_PLL_CAL_VAL	0x3f
 #define PLL_RATE_MARGIN		500
 #define PLL_5LPE_ENABLE_VOTE_RUN	BIT(21)
 #define PLL_EVO_ENABLE_VOTE_RUN		BIT(25)
@@ -1629,6 +1631,7 @@ void clk_fabia_pll_configure(struct clk_alpha_pll *pll, struct regmap *regmap,
 	u32 val, mask;
 
 	clk_alpha_pll_write_config(pll, regmap, PLL_OFF_L_VAL, config->l);
+	regmap_write(regmap, PLL_CAL_L_VAL(pll), config->cal_l ?: FABIA_PLL_CAL_VAL);
 	clk_alpha_pll_write_config(pll, regmap, PLL_OFF_FRAC, config->alpha);
 	clk_alpha_pll_write_config(pll, regmap, PLL_OFF_CONFIG_CTL, config->config_ctl_val);
 	clk_alpha_pll_write_config(pll, regmap, PLL_OFF_CONFIG_CTL_U, config->config_ctl_hi_val);
