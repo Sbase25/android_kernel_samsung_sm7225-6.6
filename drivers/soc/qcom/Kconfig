@@ -888,6 +888,16 @@ config QCOM_TLMM_VM_IRQCHIP
          Say Y here to compile the driver as a part of kernel or M to compile
          as a module.
 
+config QCOM_SUBSYS_COMPAT
+	tristate "Subsystem restart interface of older Qualcomm kernels"
+	depends on REMOTEPROC
+	select QCOM_RPROC_COMMON
+	help
+	  Offers /dev/subsys_modem and the like, and the msm_subsys bus in
+	  sysfs, on top of the remoteproc drivers. The vendor software of
+	  phones that shipped with a 4.19 or older kernel needs it to start
+	  the modem, audio and compute processors and to follow their state.
+
 config QCOM_RAMDUMP
 	tristate "Qualcomm Technologies, Inc. Ramdump driver"
 	default n

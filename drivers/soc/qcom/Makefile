@@ -125,3 +125,4 @@ obj-$(CONFIG_QCOM_PMIC_ECID) += qcom-pmic-ecid.o
 obj-$(CONFIG_QCOM_CX_IPEAK) += cx_ipeak.o
 obj-$(CONFIG_SENSORS_SSC) += sensors_ssc.o
 obj-y += a52_lastkmsg.o
+obj-$(CONFIG_QCOM_SUBSYS_COMPAT) += subsys_compat.o
