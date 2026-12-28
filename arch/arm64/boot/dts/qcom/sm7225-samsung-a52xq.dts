@@ -615,11 +615,16 @@
 	status = "okay";
 };
 
+/* The port has no SuperSpeed lines: leave that PHY off, also after sleep */
 &usb_1 {
+	qcom,select-utmi-as-pipe-clk;
+
 	status = "okay";
 };
 
 &usb_1_dwc3 {
+	phys = <&usb_1_hsphy>;
+	phy-names = "usb2-phy";
 	maximum-speed = "high-speed";
 	dr_mode = "otg";
 	usb-role-switch;
