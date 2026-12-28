@@ -673,6 +673,7 @@ static int memshare_child_probe(struct platform_device *pdev)
 	const char *name;
 	struct memshare_child *drv;
 	struct device_node *mem_node;
+	struct reserved_mem *rmem;
 
 	drv = devm_kzalloc(&pdev->dev, sizeof(struct memshare_child),
 							GFP_KERNEL);
@@ -762,9 +763,17 @@ static int memshare_child_probe(struct platform_device *pdev)
 	 * Memshare allocation for guaranteed clients
 	 */
 	if (memblock[num_clients].guarantee && size > 0) {
+		rmem = mem_node ? of_reserved_mem_lookup(mem_node) : NULL;
 		if (memblock[num_clients].guard_band)
 			size += MEMSHARE_GUARD_BYTES;
-		rc = memshare_alloc(drv->dev,
+		/*
+		 * A client that gets the whole region needs no allocator,
+		 * and that one could only hand out a power of two.
+		 */
+		if (rmem && rmem->size == size)
+			memblock[num_clients].phy_addr = rmem->base;
+		else
+			rc = memshare_alloc(drv->dev,
 				size,
 				&memblock[num_clients]);
 		if (rc) {
