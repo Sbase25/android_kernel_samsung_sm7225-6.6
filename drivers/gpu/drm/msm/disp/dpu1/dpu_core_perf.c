@@ -58,6 +58,52 @@ static u64 _dpu_core_perf_calc_bw(const struct dpu_perf_cfg *perf_cfg,
 }
 
 /**
+ * _dpu_core_perf_calc_peak() - to calculate the peak BW per crtc
+ * @perf_cfg: performance configuration
+ * @state: the CRTC state
+ *
+ * A plane only needs memory on the lines where it is visible and a few lines
+ * before those. Planes that are not next to each other don't add up, like the
+ * status bar and the navigation bar of a phone.
+ *
+ * Return: returns the BW on the line where most planes are fetched.
+ */
+static u64 _dpu_core_perf_calc_peak(const struct dpu_perf_cfg *perf_cfg,
+				    struct drm_crtc_state *state)
+{
+	const struct drm_plane_state *first_state, *plane_state;
+	struct drm_plane *first, *plane;
+	u32 bw_factor;
+	u64 peak = 0;
+
+	/* the most planes are busy when one of them starts */
+	drm_atomic_crtc_state_for_each_plane_state(first, first_state, state) {
+		int line = first_state->dst.y1;
+		u64 bw = 0;
+
+		if (!first_state->visible)
+			continue;
+
+		drm_atomic_crtc_state_for_each_plane_state(plane, plane_state, state) {
+			if (plane_state->visible &&
+			    plane_state->dst.y1 <= line &&
+			    plane_state->dst.y2 + (int)perf_cfg->min_prefill_lines > line)
+				bw += to_dpu_plane_state(plane_state)->plane_fetch_bw;
+		}
+
+		peak = max(peak, bw);
+	}
+
+	bw_factor = perf_cfg->bw_inefficiency_factor;
+	if (bw_factor) {
+		peak *= bw_factor;
+		do_div(peak, 100);
+	}
+
+	return peak;
+}
+
+/**
  * _dpu_core_perf_calc_clk() - to calculate clock per crtc
  * @perf_cfg: performance configuration
  * @crtc: pointer to a crtc
@@ -109,12 +155,13 @@ static void _dpu_core_perf_calc_crtc(const struct dpu_core_perf *core_perf,
 	}
 
 	perf->bw_ctl = _dpu_core_perf_calc_bw(perf_cfg, state);
+	perf->bw_peak = _dpu_core_perf_calc_peak(perf_cfg, state);
 	perf->max_per_pipe_ib = perf_cfg->min_dram_ib;
 	perf->core_clk_rate = _dpu_core_perf_calc_clk(perf_cfg, crtc, state);
 	DRM_DEBUG_ATOMIC(
-		"crtc=%d clk_rate=%llu core_ib=%u core_ab=%llu\n",
+		"crtc=%d clk_rate=%llu core_ib=%u core_ab=%llu peak=%llu\n",
 			crtc->base.id, perf->core_clk_rate,
-			perf->max_per_pipe_ib, perf->bw_ctl);
+			perf->max_per_pipe_ib, perf->bw_ctl, perf->bw_peak);
 }
 
 int dpu_core_perf_crtc_check(struct drm_crtc *crtc,
@@ -143,7 +190,7 @@ int dpu_core_perf_crtc_check(struct drm_crtc *crtc,
 	/* obtain new values */
 	_dpu_core_perf_calc_crtc(&kms->perf, crtc, state, &dpu_cstate->new_perf);
 
-	bw_sum_of_intfs = dpu_cstate->new_perf.bw_ctl;
+	bw_sum_of_intfs = dpu_cstate->new_perf.bw_peak;
 	curr_client_type = dpu_crtc_get_client_type(crtc);
 
 	drm_for_each_crtc(tmp_crtc, crtc->dev) {
@@ -154,10 +201,10 @@ int dpu_core_perf_crtc_check(struct drm_crtc *crtc,
 				to_dpu_crtc_state(tmp_crtc->state);
 
 			DRM_DEBUG_ATOMIC("crtc:%d bw:%llu ctrl:%d\n",
-					 tmp_crtc->base.id, tmp_cstate->new_perf.bw_ctl,
+					 tmp_crtc->base.id, tmp_cstate->new_perf.bw_peak,
 					 tmp_cstate->bw_control);
 
-			bw_sum_of_intfs += tmp_cstate->new_perf.bw_ctl;
+			bw_sum_of_intfs += tmp_cstate->new_perf.bw_peak;
 		}
 
 		/* convert bandwidth to kb */
@@ -172,8 +219,9 @@ int dpu_core_perf_crtc_check(struct drm_crtc *crtc,
 			DPU_ERROR("no bandwidth limits specified\n");
 			return -E2BIG;
 		} else if (bw > threshold) {
-			DPU_ERROR("exceeds bandwidth: %ukb > %ukb\n", bw,
-					threshold);
+			/* user space tries what fits, so this is no error */
+			DRM_DEBUG_ATOMIC("exceeds bandwidth: %ukb > %ukb\n", bw,
+					 threshold);
 			return -E2BIG;
 		}
 	}

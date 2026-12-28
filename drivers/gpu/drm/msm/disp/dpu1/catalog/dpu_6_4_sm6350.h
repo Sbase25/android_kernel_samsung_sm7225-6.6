@@ -75,7 +75,7 @@ static const struct dpu_sspp_cfg sm6350_sspp[] = {
 	}, {
 		.name = "sspp_9", .id = SSPP_DMA1,
 		.base = 0x26000, .len = 0x1f8,
-		.features = DMA_CURSOR_SDM845_MASK,
+		.features = DMA_SDM845_MASK,
 		.sblk = &sdm845_dma_sblk_1,
 		.xin_id = 5,
 		.type = SSPP_TYPE_DMA,
@@ -83,7 +83,7 @@ static const struct dpu_sspp_cfg sm6350_sspp[] = {
 	}, {
 		.name = "sspp_10", .id = SSPP_DMA2,
 		.base = 0x28000, .len = 0x1f8,
-		.features = DMA_CURSOR_SDM845_MASK,
+		.features = DMA_SDM845_MASK,
 		.sblk = &sdm845_dma_sblk_2,
 		.xin_id = 9,
 		.type = SSPP_TYPE_DMA,
@@ -170,8 +170,8 @@ static const struct dpu_intf_cfg sm6350_intf[] = {
 };
 
 static const struct dpu_perf_cfg sm6350_perf_data = {
-	.max_bw_low = 4200000,
-	.max_bw_high = 5100000,
+	.max_bw_low = 4400000,
+	.max_bw_high = 5900000,
 	.min_core_ib = 2500000,
 	.min_llcc_ib = 0,
 	.min_dram_ib = 1600000,
