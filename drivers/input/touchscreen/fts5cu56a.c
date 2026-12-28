@@ -41,6 +41,7 @@
 #define FTS5_CMD_SCAN_MODE		0xa0
 #define FTS5_CMD_SPONGE_WRITE		0xaa
 #define FTS5_CMD_SPONGE_NOTIFY		0xc0
+#define FTS5_CMD_FUNCTION		0xc1
 #define FTS5_CMD_REGISTER		0xfa
 
 #define FTS5_ID0			0x48
@@ -49,6 +50,8 @@
 /* Reports a finger, a palm and touches with a wet screen */
 #define FTS5_TOUCH_TYPE_DEFAULT		(BIT(0) | BIT(5) | BIT(6))
 #define FTS5_TOUCH_TYPE_GLOVE		BIT(3)
+
+#define FTS5_FUNCTION_GAME_MODE		0x11
 
 /* Memory of the gesture library ("sponge") that runs in the controller */
 #define FTS5_SPONGE_GESTURES		0x00
@@ -132,6 +135,7 @@ struct fts5 {
 	bool dark;			/* running, but only for gestures */
 	bool wake_armed, parked;	/* what suspend did with the interrupt */
 	bool glove;
+	bool game_mode;
 	bool fast_press;
 	u8 gestures;
 	u16 sensor_area[4];
@@ -225,6 +229,14 @@ static int fts5_set_touch_type(struct fts5 *ts)
 
 	if (ts->glove)
 		cmd[1] |= FTS5_TOUCH_TYPE_GLOVE;
+
+	return fts5_write(ts, cmd, sizeof(cmd));
+}
+
+/* Scans faster, Android calls it "high touch polling rate" */
+static int fts5_set_game_mode(struct fts5 *ts)
+{
+	u8 cmd[] = { FTS5_CMD_FUNCTION, FTS5_FUNCTION_GAME_MODE, ts->game_mode };
 
 	return fts5_write(ts, cmd, sizeof(cmd));
 }
@@ -372,6 +384,12 @@ static int fts5_start(struct fts5 *ts)
 	ret = fts5_set_gestures(ts);
 	if (ret)
 		dev_warn(dev, "failed to set the gestures: %d\n", ret);
+
+	if (ts->game_mode) {
+		ret = fts5_set_game_mode(ts);
+		if (ret)
+			dev_warn(dev, "failed to set the scan rate: %d\n", ret);
+	}
 
 	ts->running = true;
 	ts->dark = false;
@@ -603,7 +621,7 @@ static void fts5_stop_action(void *data)
  */
 static const char * const fts5_commands[] = {
 	"aod_enable", "aot_enable", "fod_enable", "glove_mode", "set_fod_rect",
-	"singletap_enable",
+	"set_game_mode", "singletap_enable",
 };
 
 static ssize_t cmd_store(struct device *dev, struct device_attribute *attr,
@@ -646,6 +664,11 @@ static ssize_t cmd_store(struct device *dev, struct device_attribute *attr,
 			ts->sensor_area[n] = clamp(arg[n], 0, 4095);
 		break;
 	case 5:
+		ts->game_mode = arg[0];
+		if (ts->running)
+			ret = fts5_set_game_mode(ts);
+		break;
+	case 6:
 		bit = FTS5_GESTURE_SINGLE_TAP;
 		break;
 	}
