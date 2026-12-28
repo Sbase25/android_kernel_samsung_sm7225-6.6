@@ -14,6 +14,13 @@
 		hsuart0 = &uart1;
 	};
 
+	vreg_nfc: regulator-nfc {
+		compatible = "regulator-fixed";
+		regulator-name = "nfc_pvdd";
+		gpio = <&tlmm 70 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
 	smp2p-mpss {
 		wlan_smp2p_in: qcom,smp2p-wlan-1-in {
 			qcom,entry-name = "wlan";
@@ -45,6 +52,53 @@
 /* bluetooth, driven by the HAL through /dev/ttyHS0 and /dev/btpower */
 &uart1 {
 	status = "okay";
+};
+
+/* NFC controller, driven by the HAL through /dev/sec-nfc */
+&i2c0 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	sec-nfc@27 {
+		compatible = "sec-nfc";
+		reg = <0x27>;
+		interrupts-extended = <&tlmm 9 IRQ_TYPE_EDGE_RISING>;
+		sec-nfc,irq-gpio = <&tlmm 9 GPIO_ACTIVE_HIGH>;
+		sec-nfc,ven-gpio = <&tlmm 6 GPIO_ACTIVE_HIGH>;
+		sec-nfc,firm-gpio = <&tlmm 8 GPIO_ACTIVE_HIGH>;
+		sec-nfc,clk_req-gpio = <&tlmm 7 GPIO_ACTIVE_HIGH>;
+		sec-nfc,clk_req_wake;
+		nfc_pvdd-supply = <&vreg_nfc>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&nfc_default>;
+	};
+};
+
+&tlmm {
+	nfc_default: nfc-default-state {
+		irq-pins {
+			pins = "gpio7", "gpio9";
+			function = "gpio";
+			drive-strength = <6>;
+			bias-pull-down;
+		};
+
+		ven-pins {
+			pins = "gpio6";
+			function = "gpio";
+			drive-strength = <6>;
+			bias-disable;
+			output-high;
+		};
+
+		firm-pins {
+			pins = "gpio8";
+			function = "gpio";
+			drive-strength = <6>;
+			bias-disable;
+			output-low;
+		};
+	};
 };
 
 &soc {
