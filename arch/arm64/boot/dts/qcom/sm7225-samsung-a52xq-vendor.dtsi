@@ -42,11 +42,25 @@
 &adsp {
 	firmware-name = "adsp.mdt";
 	status = "okay";
+
+	glink-edge {
+		fastrpc {
+			/delete-property/ qcom,non-secure-domain;
+			memory-region = <&adsp_heap_mem>;
+			qcom,vmids = <0x16 0x25>;
+		};
+	};
 };
 
 &cdsp {
 	firmware-name = "cdsp.mdt";
 	status = "okay";
+
+	glink-edge {
+		fastrpc {
+			/delete-property/ qcom,non-secure-domain;
+		};
+	};
 };
 
 /* bluetooth, driven by the HAL through /dev/ttyHS0 and /dev/btpower */
