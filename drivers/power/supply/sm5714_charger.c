@@ -86,6 +86,9 @@
 #define   MUIC_DCDTIMEOUT	BIT(0)
 #define   MUIC_CHGTYPE		BIT(1)
 #define   MUIC_DETACH		BIT(4)
+#define MUIC_MANUAL_SW		0x06	/* 0 = by itself, once it knows the charger */
+#define   MUIC_SW_MANUAL	BIT(7)
+#define   MUIC_SW_USB		0x09	/* D- and D+ to the processor */
 #define MUIC_DEVICETYPE1	0x07
 #define   TYPE1_DCP		BIT(2)
 #define   TYPE1_CDP		BIT(3)
@@ -755,6 +758,9 @@ static int sm5714_otg_set(struct regulator_dev *rdev, bool on)
 	if (on)
 		sm5714_update(sm, CHG_BSTCNTL1, 0xcf, BST_5100MV | BST_900MA);
 	sm5714_update(sm, CHG_CNTL2, CNTL2_MODE, on ? MODE_OTG : MODE_CHARGE);
+	/* nothing outside supplies VBUS now, so the data lines would stay open */
+	i2c_smbus_write_byte_data(sm->muic, MUIC_MANUAL_SW,
+				  on ? MUIC_SW_MANUAL | MUIC_SW_USB : 0);
 	ret = i2c_smbus_read_byte_data(sm->chg, CHG_CNTL2);
 	mutex_unlock(&sm->lock);
 
