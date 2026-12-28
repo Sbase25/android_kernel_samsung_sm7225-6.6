@@ -1089,7 +1089,7 @@
 	clock-frequency = <400000>;
 	status = "okay";
 
-	charger@49 {
+	charger: charger@49 {
 		compatible = "siliconmitus,sm5714";
 		reg = <0x49>;
 		interrupts-extended = <&tlmm 84 IRQ_TYPE_LEVEL_LOW>;
@@ -1149,3 +1149,4 @@
 	};
 };
 #include "sm7225-samsung-a52xq-audio.dtsi"
+#include "sm7225-samsung-a52xq-camera.dtsi"
