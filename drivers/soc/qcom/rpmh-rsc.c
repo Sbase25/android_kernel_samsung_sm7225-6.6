@@ -1155,6 +1155,17 @@ static bool rpmh_rsc_ctrlr_is_busy(struct rsc_drv *drv)
 	return false;
 }
 
+static bool rpmh_rsc_has_control_tcs(struct rsc_drv *drv)
+{
+	int ch;
+
+	for (ch = 0; ch < drv->num_channels; ch++)
+		if (drv->ch[ch].tcs[CONTROL_TCS].num_tcs)
+			return true;
+
+	return false;
+}
+
 /**
  * rpmh_rsc_write_next_wakeup() - Write next wakeup in CONTROL_TCS.
  * @drv: The controller
@@ -1168,7 +1179,7 @@ void rpmh_rsc_write_next_wakeup(struct rsc_drv *drv)
 	u64 wakeup_us, wakeup_cycles = ~0;
 	u32 lo, hi;
 
-	if (!drv->tcs[CONTROL_TCS].num_tcs || !drv->genpd_nb.notifier_call)
+	if (!rpmh_rsc_has_control_tcs(drv) || !drv->genpd_nb.notifier_call)
 		return;
 
 	/* Set highest time when system (timekeeping) is suspended */
