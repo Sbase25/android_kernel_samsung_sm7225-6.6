@@ -757,7 +757,7 @@ static struct clk_rcg2 camcc_mclk0_clk_src = {
 		.name = "camcc_mclk0_clk_src",
 		.parent_data = camcc_parent_data_3,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_3),
-		.ops = &clk_rcg2_shared_ops,
+		.ops = &clk_rcg2_ops,
 	},
 };
 
@@ -771,7 +771,7 @@ static struct clk_rcg2 camcc_mclk1_clk_src = {
 		.name = "camcc_mclk1_clk_src",
 		.parent_data = camcc_parent_data_3,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_3),
-		.ops = &clk_rcg2_shared_ops,
+		.ops = &clk_rcg2_ops,
 	},
 };
 
@@ -785,7 +785,7 @@ static struct clk_rcg2 camcc_mclk2_clk_src = {
 		.name = "camcc_mclk2_clk_src",
 		.parent_data = camcc_parent_data_3,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_3),
-		.ops = &clk_rcg2_shared_ops,
+		.ops = &clk_rcg2_ops,
 	},
 };
 
@@ -799,7 +799,7 @@ static struct clk_rcg2 camcc_mclk3_clk_src = {
 		.name = "camcc_mclk3_clk_src",
 		.parent_data = camcc_parent_data_3,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_3),
-		.ops = &clk_rcg2_shared_ops,
+		.ops = &clk_rcg2_ops,
 	},
 };
 
@@ -813,7 +813,7 @@ static struct clk_rcg2 camcc_mclk4_clk_src = {
 		.name = "camcc_mclk4_clk_src",
 		.parent_data = camcc_parent_data_3,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_3),
-		.ops = &clk_rcg2_shared_ops,
+		.ops = &clk_rcg2_ops,
 	},
 };
 
