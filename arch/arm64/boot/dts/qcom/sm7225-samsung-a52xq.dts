@@ -1201,7 +1201,7 @@
 		interrupts-extended = <&tlmm 84 IRQ_TYPE_LEVEL_LOW>;
 
 		pinctrl-names = "default";
-		pinctrl-0 = <&charger_int_pin>;
+		pinctrl-0 = <&charger_int_pin &bat_therm_default &chg_therm_default>;
 
 		io-channels = <&pm6150l_adc ADC5_GPIO2_100K_PU>,
 			      <&pm6150l_adc ADC5_GPIO3_100K_PU>;
@@ -1296,6 +1296,18 @@
 &pm6150l_gpios {
 	pa_therm_default: pa-therm-default-state {
 		pins = "gpio5";
+		function = "normal";
+		bias-high-impedance;
+	};
+
+	bat_therm_default: bat-therm-default-state {
+		pins = "gpio6";
+		function = "normal";
+		bias-high-impedance;
+	};
+
+	chg_therm_default: chg-therm-default-state {
+		pins = "gpio7";
 		function = "normal";
 		bias-high-impedance;
 	};
