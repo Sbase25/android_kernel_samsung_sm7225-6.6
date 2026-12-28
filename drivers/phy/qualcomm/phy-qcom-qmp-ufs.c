@@ -14,6 +14,7 @@
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/phy/phy.h>
+#include <linux/phy/phy-qcom-ufs.h>
 #include <linux/platform_device.h>
 #include <linux/regulator/consumer.h>
 #include <linux/reset.h>
@@ -766,6 +767,9 @@ struct qmp_ufs {
 	struct phy *phy;
 	u32 mode;
 	u32 submode;
+
+	bool powered;
+	bool hibern8;
 };
 
 static inline void qphy_setbits(void __iomem *base, u32 offset, u32 val)
@@ -1373,8 +1377,43 @@ static int qmp_ufs_exit(struct phy *phy)
 	return 0;
 }
 
+/*
+ * With the link in hibern8 the PHY keeps its settings as long as it has power,
+ * but it has no use for its reference clocks. These hold the crystal and the CX
+ * rail, and with that the whole phone out of its deepest sleep state.
+ */
+void ufs_qcom_phy_set_src_clk_h8_enter(struct phy *phy)
+{
+	struct qmp_ufs *qmp = phy_get_drvdata(phy);
+
+	/* the link can be off as well, then the PHY is too */
+	if (!qmp->powered || qmp->hibern8)
+		return;
+
+	clk_bulk_disable_unprepare(qmp->cfg->num_clks, qmp->clks);
+	qmp->hibern8 = true;
+}
+EXPORT_SYMBOL_GPL(ufs_qcom_phy_set_src_clk_h8_enter);
+
+void ufs_qcom_phy_set_src_clk_h8_exit(struct phy *phy)
+{
+	struct qmp_ufs *qmp = phy_get_drvdata(phy);
+	int ret;
+
+	if (!qmp->hibern8)
+		return;
+
+	ret = clk_bulk_prepare_enable(qmp->cfg->num_clks, qmp->clks);
+	if (ret)
+		dev_err(qmp->dev, "failed to turn the clocks back on: %d\n", ret);
+	else
+		qmp->hibern8 = false;
+}
+EXPORT_SYMBOL_GPL(ufs_qcom_phy_set_src_clk_h8_exit);
+
 static int qmp_ufs_enable(struct phy *phy)
 {
+	struct qmp_ufs *qmp = phy_get_drvdata(phy);
 	int ret;
 
 	ret = qmp_ufs_init(phy);
@@ -1384,17 +1423,23 @@ static int qmp_ufs_enable(struct phy *phy)
 	ret = qmp_ufs_power_on(phy);
 	if (ret)
 		qmp_ufs_exit(phy);
+	else
+		qmp->powered = true;
 
 	return ret;
 }
 
 static int qmp_ufs_disable(struct phy *phy)
 {
+	struct qmp_ufs *qmp = phy_get_drvdata(phy);
 	int ret;
+
+	ufs_qcom_phy_set_src_clk_h8_exit(phy);
 
 	ret = qmp_ufs_power_off(phy);
 	if (ret)
 		return ret;
+	qmp->powered = false;
 	return qmp_ufs_exit(phy);
 }
 
