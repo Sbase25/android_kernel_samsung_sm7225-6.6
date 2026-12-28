@@ -1090,6 +1090,7 @@
 
 #include "sm7225-samsung-a52xq-display.dtsi"
 #include "sm7225-samsung-a52xq-gpu.dtsi"
+#include "sm7225-samsung-a52xq-vendor.dtsi"
 
 /* thermistors on the battery and next to the charger */
 &pm6150l_adc {
