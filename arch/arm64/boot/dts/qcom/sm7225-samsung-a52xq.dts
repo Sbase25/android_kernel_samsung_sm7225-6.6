@@ -11,6 +11,7 @@
 #define PMK8350_SID 6
 
 #include <dt-bindings/thermal/thermal.h>
+#include <dt-bindings/usb/pd.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/iio/qcom,spmi-vadc.h>
 #include <dt-bindings/iio/qcom,spmi-adc7-pmk8350.h>
@@ -494,6 +495,12 @@
 		bias-disable;
 	};
 
+	typec_int_pin: typec-int-state {
+		pins = "gpio124";
+		function = "gpio";
+		bias-disable;
+	};
+
 	touch_int_pin: touch-int-state {
 		pins = "gpio22";
 		function = "gpio";
@@ -614,7 +621,9 @@
 
 &usb_1_dwc3 {
 	maximum-speed = "high-speed";
-	dr_mode = "peripheral";
+	dr_mode = "otg";
+	usb-role-switch;
+	role-switch-default-mode = "peripheral";
 };
 
 &usb_1_hsphy {
@@ -1197,6 +1206,12 @@
 		io-channels = <&pm6150l_adc ADC5_GPIO2_100K_PU>,
 			      <&pm6150l_adc ADC5_GPIO3_100K_PU>;
 		io-channel-names = "battery", "charger";
+
+		siliconmitus,type-c = <&typec>;
+
+		otg_vbus: otg-vbus {
+			regulator-name = "otg_vbus";
+		};
 	};
 };
 
@@ -1222,6 +1237,33 @@
 &i2c10 {
 	clock-frequency = <400000>;
 	status = "okay";
+
+	typec: typec@33 {
+		compatible = "siliconmitus,sm5714-typec";
+		reg = <0x33>;
+		interrupts-extended = <&tlmm 124 IRQ_TYPE_LEVEL_LOW>;
+		vbus-supply = <&otg_vbus>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&typec_int_pin>;
+
+		connector {
+			compatible = "usb-c-connector";
+			label = "USB-C";
+			power-role = "dual";
+			data-role = "dual";
+			self-powered;
+			source-pdos = <PDO_FIXED(5000, 900, PDO_FIXED_DUAL_ROLE |
+						 PDO_FIXED_USB_COMM | PDO_FIXED_DATA_SWAP)>;
+			sink-pdos = <PDO_FIXED(5000, 3000, PDO_FIXED_DUAL_ROLE |
+					       PDO_FIXED_USB_COMM | PDO_FIXED_DATA_SWAP)
+				     PDO_FIXED(9000, 1670, 0)>;
+			op-sink-microwatt = <2500000>;
+
+			/* no graph: USB would wait for this driver then */
+			usb-role-switch = <&usb_1_dwc3>;
+		};
+	};
 };
 
 #include "sm7225-samsung-a52xq-display.dtsi"
