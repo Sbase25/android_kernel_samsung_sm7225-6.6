@@ -470,6 +470,76 @@
 		};
 	};
 
+	/*
+	 * Read by Samsung's argosd too. Columns: megabits per second, lowest and
+	 * highest frequency of the big and of the little processors, of the
+	 * memory, unused, and three switches that only Samsung's kernel knows.
+	 */
+	argos {
+		compatible = "samsung,argos";
+		interconnects = <&gem_noc MASTER_AMPSS_M0 QCOM_ICC_TAG_ACTIVE_ONLY
+				 &clk_virt SLAVE_EBI_CH0 QCOM_ICC_TAG_ACTIVE_ONLY>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		boot_device@1 {
+			reg = <1>;
+			net_boost,label = "WIFI TX";
+			net_boost,node = "wlan0";
+			net_boost,table_size = <4>;
+			net_boost,table = <20 1248000 0 1248000 0 0 0 0 0 0>,
+					  <60 1555200 0 1516800 0 0 0 0 0 0>,
+					  <100 2073600 0 1708800 0 0 0 1 1 1>,
+					  <120 2208000 0 1804800 0 0 0 1 1 1>;
+		};
+
+		boot_device@2 {
+			reg = <2>;
+			net_boost,label = "WIFI RX";
+			net_boost,node = "wlan0";
+			net_boost,table_size = <4>;
+			net_boost,table = <60 1036800 0 1171200 0 0 0 0 0 0>,
+					  <100 1248000 0 1248000 0 0 0 0 0 0>,
+					  <200 1766400 0 1708800 0 0 0 1 1 1>,
+					  <300 2208000 0 1804800 0 0 0 1 1 1>;
+		};
+
+		boot_device@3 {
+			reg = <3>;
+			net_boost,label = "SWLAN";
+			net_boost,node = "swlan0";
+			net_boost,table_size = <4>;
+			net_boost,table = <2 1248000 0 1248000 0 0 0 0 0 0>,
+					  <5 1555200 0 1555200 0 0 0 0 0 0>,
+					  <20 2073600 0 2073600 0 0 0 1 1 1>,
+					  <50 2208000 0 2208000 0 0 0 1 1 1>;
+		};
+
+		boot_device@5 {
+			reg = <5>;
+			net_boost,label = "P2P";
+			net_boost,node = "p2p-wlan0-0";
+			net_boost,table_size = <1>;
+			net_boost,table = <0 0 0 0 0 0 0 0 0 0>;
+		};
+
+		boot_device@6 {
+			reg = <6>;
+			net_boost,label = "NAN";
+			net_boost,node = "aware_data0";
+			net_boost,table_size = <1>;
+			net_boost,table = <0 0 0 0 0 0 0 0 0 0>;
+		};
+
+		boot_device@7 {
+			reg = <7>;
+			net_boost,label = "IPC";
+			net_boost,node = "rmnet_mhi0";
+			net_boost,table_size = <1>;
+			net_boost,table = <0 0 0 0 0 0 0 0 0 0>;
+		};
+	};
+
 	/* clocks and wake-ups the compute DSP asks for */
 	cdsp-rm {
 		compatible = "qcom,msm-cdsp-rm";
