@@ -25,6 +25,7 @@
 #include <linux/pm_wakeirq.h>
 #include <linux/pm_wakeup.h>
 #include <linux/power_supply.h>
+#include <linux/regulator/driver.h>
 #include <linux/workqueue.h>
 
 /* Charger */
@@ -41,13 +42,22 @@
 #define   ST2_TOPOFF		BIT(5)
 #define   ST2_DONE		BIT(6)
 #define   ST2_WDTMROFF		BIT(7)
+#define CHG_STATUS3		0x0f
+#define   ST3_OTGFAIL		BIT(2)
 #define CHG_CNTL1		0x13
 #define   CNTL1_ENQ4FET		BIT(3)	/* let current into the battery */
 #define   CNTL1_AICLEN		BIT(6)	/* lower the input current when VBUS drops */
+#define CHG_CNTL2		0x14
+#define   CNTL2_MODE		GENMASK(3, 0)
+#define   MODE_CHARGE		5
+#define   MODE_OTG		7	/* 5 V for an accessory */
 #define CHG_VBUSCNTL		0x15	/* 100 mA + n * 25 mA */
 #define CHG_CHGCNTL2		0x18	/* 109.375 mA + (n - 7) * 15.625 mA */
 #define CHG_CHGCNTL4		0x1a	/* float voltage and automatic stop */
 #define   CHGCNTL4_AUTOSTOP	BIT(6)
+#define CHG_BSTCNTL1		0x23
+#define   BST_5100MV		6
+#define   BST_900MA		(1 << 6)
 #define CHG_WDTCNTL		0x22
 #define   WDT_EN		BIT(0)
 #define   WDT_TIME_90S		(2 << 1)
@@ -86,6 +96,13 @@
 #define SAFE_CURRENT_MA		500
 #define WARM_INPUT_MA		1200	/* while Android asks to stay cool */
 #define WARM_CHARGE_MA		1000
+#define HOT_CHARGER		550	/* next to the charger, in tenths of a degree */
+#define HOT_CHARGER_OVER	480
+#define HOT_INPUT_MA		1000
+#define HOT_CHARGE_MA		1400
+#define PD_INPUT_MA		1650	/* at 9 V */
+#define PD_CHARGE_MA		2700
+#define TYPEC_INPUT_MA		3000	/* at 5 V */
 #define FLOAT_MAX_MV		4380
 #define RECHARGE_UV		4310000
 #define EMPTY_UV		3200000
@@ -133,6 +150,14 @@ struct sm5714 {
 	int vbat_uv, temp, cycles;
 	bool paused;			/* Android wants the phone to run on the plug */
 	int cool_level;			/* 100 = no limit */
+	bool hot;			/* the charger itself is too warm */
+
+	struct power_supply *port;	/* what the Type-C driver knows */
+	struct device_node *port_node;
+	struct notifier_block port_nb;
+	int port_mv, port_ma;
+	struct regulator_dev *otg_rdev;
+	bool otg;			/* VBUS is our own */
 };
 
 static int sm5714_sram(struct sm5714 *sm, u8 addr)
@@ -261,6 +286,42 @@ static enum sm5714_plug sm5714_find_plug(struct sm5714 *sm, bool vbus)
 	return type & TYPE1_CDP ? PLUG_CDP : PLUG_USB;
 }
 
+/* Voltage and current that the Type-C driver has agreed on with the plug */
+static void sm5714_read_port(struct sm5714 *sm)
+{
+	union power_supply_propval online, mv, ma;
+
+	sm->port_mv = 0;
+	sm->port_ma = 0;
+	if (!sm->port && sm->port_node) {
+		struct power_supply *port;
+
+		port = power_supply_get_by_phandle(sm->dev->of_node, "siliconmitus,type-c");
+		if (!IS_ERR_OR_NULL(port))
+			sm->port = port;
+	}
+	if (!sm->port ||
+	    power_supply_get_property(sm->port, POWER_SUPPLY_PROP_ONLINE, &online) ||
+	    power_supply_get_property(sm->port, POWER_SUPPLY_PROP_VOLTAGE_NOW, &mv) ||
+	    power_supply_get_property(sm->port, POWER_SUPPLY_PROP_CURRENT_NOW, &ma) ||
+	    !online.intval)
+		return;
+
+	sm->port_mv = mv.intval / 1000;
+	sm->port_ma = ma.intval / 1000;
+}
+
+static int sm5714_port_changed(struct notifier_block *nb, unsigned long event, void *data)
+{
+	struct sm5714 *sm = container_of(nb, struct sm5714, port_nb);
+	struct power_supply *psy = data;
+
+	if (event == PSY_EVENT_PROP_CHANGED && psy->of_node == sm->port_node)
+		mod_delayed_work(system_freezable_power_efficient_wq, &sm->work, 0);
+
+	return NOTIFY_OK;
+}
+
 static void sm5714_control(struct sm5714 *sm, int st2, bool have_therm)
 {
 	static const struct { int input, charge; } limit[] = {
@@ -274,6 +335,14 @@ static void sm5714_control(struct sm5714 *sm, int st2, bool have_therm)
 	bool on = sm->plug != PLUG_NONE && sm->present && zones[sm->zone].charge_ma &&
 		  !sm->paused;
 
+	if (sm->port_mv > 8000) {
+		input = min(sm->port_ma, PD_INPUT_MA);
+		charge = PD_CHARGE_MA;
+	} else if (sm->port_ma >= 1500) {
+		input = clamp(sm->port_ma, input, TYPEC_INPUT_MA);
+		charge = max(charge, min(sm->port_ma, PD_CHARGE_MA));
+	}
+
 	for (i = 0; i < ARRAY_SIZE(ageing); i++) {
 		if (sm->cycles >= ageing[i].cycles) {
 			float_mv = min(float_mv, ageing[i].float_mv);
@@ -286,6 +355,10 @@ static void sm5714_control(struct sm5714 *sm, int st2, bool have_therm)
 	} else if (sm->cool_level < 100) {
 		input = min(input, WARM_INPUT_MA);
 		charge = min(charge, WARM_CHARGE_MA);
+	}
+	if (sm->hot) {
+		input = min(input, HOT_INPUT_MA);
+		charge = min(charge, HOT_CHARGE_MA);
 	}
 	if (on)
 		charge = min(charge, zones[sm->zone].charge_ma);
@@ -338,7 +411,7 @@ static void sm5714_track_capacity(struct sm5714 *sm)
 static void sm5714_work(struct work_struct *work)
 {
 	struct sm5714 *sm = container_of(work, struct sm5714, work.work);
-	int st1, st2, soc, cycles, old_temp;
+	int st1, st2, soc, cycles, old_temp, chg_temp;
 	enum sm5714_plug old_plug;
 	bool changed, have_therm;
 	int old_status, old_health, old_capacity;
@@ -365,7 +438,18 @@ static void sm5714_work(struct work_struct *work)
 		sm->cycles = cycles & 0xff;
 	have_therm = sm5714_temp(sm, &sm->temp);
 	sm->present = !(st2 & ST2_NOBAT);
-	sm->plug = sm5714_find_plug(sm, st1 & ST1_VBUSPOK);
+	sm->plug = sm5714_find_plug(sm, (st1 & ST1_VBUSPOK) && !sm->otg);
+	sm5714_read_port(sm);
+	if (sm->chg_therm && iio_read_channel_processed(sm->chg_therm, &chg_temp) >= 0) {
+		if (chg_temp / 100 >= HOT_CHARGER)
+			sm->hot = true;
+		else if (chg_temp / 100 < HOT_CHARGER_OVER)
+			sm->hot = false;
+	}
+	if (sm->otg && i2c_smbus_read_byte_data(sm->chg, CHG_STATUS3) & ST3_OTGFAIL) {
+		dev_warn(sm->dev, "the accessory takes too much current\n");
+		sm5714_update(sm, CHG_CNTL2, CNTL2_MODE, MODE_CHARGE);
+	}
 	/* Without any temperature the battery is not charged */
 	sm->zone = sm->temp == TEMP_INVALID ? 0 : sm5714_next_zone(sm->zone, sm->temp);
 
@@ -549,7 +633,7 @@ static int sm5714_plug_get(struct power_supply *psy, enum power_supply_property 
 		val->intval = online ? READ_ONCE(sm->input_ma) * 1000 : 0;
 		break;
 	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
-		val->intval = online ? 5000000 : 0;
+		val->intval = online ? max(READ_ONCE(sm->port_mv), 5000) * 1000 : 0;
 		break;
 	default:
 		return -EINVAL;
@@ -660,12 +744,64 @@ static const struct power_supply_desc sm5714_ac_desc = {
 	.get_property = sm5714_plug_get,
 };
 
+/* 5 V for what is plugged into the phone */
+static int sm5714_otg_set(struct regulator_dev *rdev, bool on)
+{
+	struct sm5714 *sm = rdev_get_drvdata(rdev);
+	int ret;
+
+	mutex_lock(&sm->lock);
+	sm->otg = on;
+	if (on)
+		sm5714_update(sm, CHG_BSTCNTL1, 0xcf, BST_5100MV | BST_900MA);
+	sm5714_update(sm, CHG_CNTL2, CNTL2_MODE, on ? MODE_OTG : MODE_CHARGE);
+	ret = i2c_smbus_read_byte_data(sm->chg, CHG_CNTL2);
+	mutex_unlock(&sm->lock);
+
+	return ret < 0 ? ret : 0;
+}
+
+static int sm5714_otg_enable(struct regulator_dev *rdev)
+{
+	return sm5714_otg_set(rdev, true);
+}
+
+static int sm5714_otg_disable(struct regulator_dev *rdev)
+{
+	return sm5714_otg_set(rdev, false);
+}
+
+static int sm5714_otg_is_enabled(struct regulator_dev *rdev)
+{
+	struct sm5714 *sm = rdev_get_drvdata(rdev);
+
+	return READ_ONCE(sm->otg);
+}
+
+static const struct regulator_ops sm5714_otg_ops = {
+	.enable = sm5714_otg_enable,
+	.disable = sm5714_otg_disable,
+	.is_enabled = sm5714_otg_is_enabled,
+};
+
+static const struct regulator_desc sm5714_otg_desc = {
+	.name = "sm5714-otg",
+	.of_match = "otg-vbus",
+	.type = REGULATOR_VOLTAGE,
+	.owner = THIS_MODULE,
+	.ops = &sm5714_otg_ops,
+	.fixed_uV = 5100000,
+	.n_voltages = 1,
+};
+
 static void sm5714_quiet(struct sm5714 *sm)
 {
 	if (sm->irq > 0)
 		disable_irq(sm->irq);
 	cancel_delayed_work_sync(&sm->work);
 	mutex_lock(&sm->lock);
+	if (sm->otg)
+		sm5714_update(sm, CHG_CNTL2, CNTL2_MODE, MODE_CHARGE);
 	sm5714_set_input(sm, SAFE_CURRENT_MA);
 	sm5714_set_charge(sm, SAFE_CURRENT_MA);
 	sm5714_watchdog(sm, false, false);
@@ -676,7 +812,9 @@ static void sm5714_remove(struct i2c_client *client)
 {
 	struct sm5714 *sm = i2c_get_clientdata(client);
 
+	power_supply_unreg_notifier(&sm->port_nb);
 	sm5714_quiet(sm);
+	of_node_put(sm->port_node);
 	wakeup_source_unregister(sm->ws);
 }
 
@@ -688,12 +826,13 @@ static void sm5714_shutdown(struct i2c_client *client)
 static int sm5714_probe(struct i2c_client *client)
 {
 	/* 1 = masked: only plug, end of charge and trouble are of interest */
-	static const u8 chg_mask[CHG_NUM_INT] = { 0xf8, 0x13, 0xfd, 0xff, 0xff };
+	static const u8 chg_mask[CHG_NUM_INT] = { 0xf8, 0x13, 0xf9, 0xff, 0xff };
 	struct device *dev = &client->dev;
 	struct power_supply_config cfg = {
 		.of_node = dev->of_node,
 		.attr_grp = sm5714_battery_groups,
 	};
+	struct regulator_config reg_cfg = {};
 	struct sm5714 *sm;
 	int ret, i;
 
@@ -755,6 +894,12 @@ static int sm5714_probe(struct i2c_client *client)
 	if (IS_ERR(sm->ac))
 		return PTR_ERR(sm->ac);
 
+	reg_cfg.dev = dev;
+	reg_cfg.driver_data = sm;
+	sm->otg_rdev = devm_regulator_register(dev, &sm5714_otg_desc, &reg_cfg);
+	if (IS_ERR(sm->otg_rdev))
+		return dev_err_probe(dev, PTR_ERR(sm->otg_rdev), "cannot register the 5 V output\n");
+
 	sm->ws = wakeup_source_register(dev, "sm5714-charging");
 	if (!sm->ws)
 		return -ENOMEM;
@@ -776,6 +921,10 @@ static int sm5714_probe(struct i2c_client *client)
 		device_init_wakeup(dev, true);
 		dev_pm_set_wake_irq(dev, client->irq);
 	}
+
+	sm->port_node = of_parse_phandle(dev->of_node, "siliconmitus,type-c", 0);
+	sm->port_nb.notifier_call = sm5714_port_changed;
+	power_supply_reg_notifier(&sm->port_nb);
 
 	mod_delayed_work(system_freezable_power_efficient_wq, &sm->work, 0);
 	return 0;
