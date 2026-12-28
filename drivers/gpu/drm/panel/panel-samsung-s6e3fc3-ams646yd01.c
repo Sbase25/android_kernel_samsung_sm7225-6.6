@@ -71,6 +71,7 @@ struct ams646yd01 {
 	bool enabled;
 	bool gamma_set;
 	bool mask_on;
+	bool low_power;
 };
 
 static inline struct ams646yd01 *to_ams646yd01(struct drm_panel *panel)
@@ -241,6 +242,7 @@ static int ams646yd01_disable(struct drm_panel *panel)
 
 	mutex_lock(&ctx->lock);
 	ctx->enabled = false;
+	ctx->low_power = false;
 	ctx->mask_on = false;
 	mutex_unlock(&ctx->lock);
 
@@ -429,6 +431,90 @@ static int ams646yd01_write_hbm(struct ams646yd01 *ctx, unsigned int index)
 	return 0;
 }
 
+/*
+ * Always-on display: the panel refreshes itself slowly and has four levels of
+ * its own, 2, 10, 30 and 60 nit.
+ */
+static u8 ams646yd01_low_power_level(struct ams646yd01 *ctx)
+{
+	int level = backlight_get_brightness(ctx->panel.backlight);
+
+	if (level < 8)
+		return 0x27;
+	if (level < 32)
+		return 0x26;
+	if (level < 80)
+		return 0x25;
+
+	return 0x24;
+}
+
+static int ams646yd01_write_low_power(struct ams646yd01 *ctx, bool on)
+{
+	const u8 control[] = { MIPI_DCS_WRITE_CONTROL_DISPLAY, ams646yd01_low_power_level(ctx) };
+	struct mipi_dsi_device *dsi = ctx->dsi;
+	int ret;
+
+	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
+
+	mipi_dsi_dcs_write_seq(dsi, 0xf0, 0x5a, 0x5a);
+	if (on) {
+		mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x00, 0x04, 0xf4);
+		mipi_dsi_dcs_write_seq(dsi, 0xf4, 0x28);
+		mipi_dsi_dcs_write_seq(dsi, 0x91, 0x01, 0x01);
+		ret = mipi_dsi_dcs_write_buffer(dsi, control, sizeof(control));
+		if (ret < 0)
+			return ret;
+		mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x01, 0x88, 0xcb);
+		mipi_dsi_dcs_write_seq(dsi, 0xcb, 0x40, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x40);
+		mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x01, 0xc0, 0xcb);
+		mipi_dsi_dcs_write_seq(dsi, 0xcb, 0x38, 0x00, 0x00, 0x00, 0x18, 0x03, 0x38);
+		mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x00, 0x10, 0xf2);
+		mipi_dsi_dcs_write_seq(dsi, 0xf2, 0x24, 0xa4);
+	} else {
+		mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x00, 0x07, 0xb5);
+		mipi_dsi_dcs_write_seq(dsi, 0xb5, 0x00, 0x00, 0x00);
+		mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x01, 0x88, 0xcb);
+		mipi_dsi_dcs_write_seq(dsi, 0xcb, 0x45, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x45);
+		mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x01, 0xc0, 0xcb);
+		mipi_dsi_dcs_write_seq(dsi, 0xcb, 0x3d, 0x00, 0x00, 0x00, 0x18, 0x03, 0x3d);
+		mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x00, 0x10, 0xf2);
+		mipi_dsi_dcs_write_seq(dsi, 0xf2, 0x26, 0xf0);
+		mipi_dsi_dcs_write_seq(dsi, 0x91, 0x02, 0x01);
+		mipi_dsi_dcs_write_seq(dsi, MIPI_DCS_WRITE_CONTROL_DISPLAY, 0x20);
+	}
+	mipi_dsi_dcs_write_seq(dsi, 0xf7, 0x0f);
+	mipi_dsi_dcs_write_seq(dsi, 0xf0, 0xa5, 0xa5);
+	ctx->gamma_set = false;
+
+	return 0;
+}
+
+static int ams646yd01_set_low_power(struct ams646yd01 *ctx, bool on)
+{
+	int ret = 0;
+
+	mutex_lock(&ctx->lock);
+	if (!ctx->enabled) {
+		ret = on ? -ENODEV : 0;
+	} else if (ctx->mask_on) {
+		/* the panel follows when the finger mask goes away */
+		ctx->low_power = on;
+	} else if (on != ctx->low_power) {
+		ret = ams646yd01_write_low_power(ctx, on);
+		if (!ret) {
+			ctx->low_power = on;
+			if (!on)
+				ret = ams646yd01_write_brightness(ctx,
+								  backlight_get_brightness(ctx->panel.backlight),
+								  true);
+		}
+	}
+	mutex_unlock(&ctx->lock);
+
+	return ret;
+}
+
 static int ams646yd01_bl_update_status(struct backlight_device *bl)
 {
 	struct ams646yd01 *ctx = bl_get_data(bl);
@@ -436,8 +522,15 @@ static int ams646yd01_bl_update_status(struct backlight_device *bl)
 
 	mutex_lock(&ctx->lock);
 	/* the level of the moment is written when the finger mask goes away */
-	if (ctx->enabled && !ctx->mask_on)
+	if (ctx->enabled && !ctx->mask_on && ctx->low_power) {
+		const u8 control[] = { MIPI_DCS_WRITE_CONTROL_DISPLAY,
+				       ams646yd01_low_power_level(ctx) };
+
+		ret = mipi_dsi_dcs_write_buffer(ctx->dsi, control, sizeof(control));
+		ret = min(ret, 0);
+	} else if (ctx->enabled && !ctx->mask_on) {
 		ret = ams646yd01_write_brightness(ctx, backlight_get_brightness(bl), false);
+	}
 	mutex_unlock(&ctx->lock);
 
 	return ret;
@@ -456,8 +549,13 @@ static int ams646yd01_set_mask(struct ams646yd01 *ctx, bool on)
 	if (!ctx->enabled) {
 		ret = -ENODEV;
 	} else if (on != ctx->mask_on) {
+		/* the sensor needs the full refresh rate too */
+		if (on && ctx->low_power)
+			ret = ams646yd01_write_low_power(ctx, false);
 		if (on)
 			ret = ams646yd01_write_hbm(ctx, ctx->mask_level - AMS646YD01_HBM_FIRST);
+		else if (ctx->low_power)
+			ret = ams646yd01_write_low_power(ctx, true);
 		else
 			ret = ams646yd01_write_brightness(ctx,
 							  backlight_get_brightness(ctx->panel.backlight),
@@ -535,7 +633,31 @@ static ssize_t finger_mask_force_store(struct device *dev, struct device_attribu
 }
 static DEVICE_ATTR_RW(finger_mask_force);
 
+static ssize_t low_power_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct ams646yd01 *ctx = lcd_get_data(to_lcd_device(dev));
+
+	return sysfs_emit(buf, "%d\n", READ_ONCE(ctx->low_power));
+}
+
+static ssize_t low_power_store(struct device *dev, struct device_attribute *attr,
+			       const char *buf, size_t count)
+{
+	struct ams646yd01 *ctx = lcd_get_data(to_lcd_device(dev));
+	bool on;
+	int ret;
+
+	ret = kstrtobool(buf, &on);
+	if (ret)
+		return ret;
+	ret = ams646yd01_set_low_power(ctx, on);
+
+	return ret ?: count;
+}
+static DEVICE_ATTR_RW(low_power);
+
 static struct attribute *ams646yd01_lcd_attrs[] = {
+	&dev_attr_low_power.attr,
 	&dev_attr_mask_brightness.attr,
 	&dev_attr_actual_mask_brightness.attr,
 	&dev_attr_finger_mask_force.attr,
