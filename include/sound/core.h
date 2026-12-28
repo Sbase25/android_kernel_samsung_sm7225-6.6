@@ -151,9 +151,16 @@ struct snd_card {
 	int mixer_oss_change_count;
 #endif
 
+	int offline;			/* the DSP behind this card is gone */
+	unsigned long offline_change;
+	wait_queue_head_t offline_poll_wait;
+
 	ANDROID_KABI_RESERVE(1);
 	ANDROID_KABI_RESERVE(2);
 };
+
+void snd_card_change_online_state(struct snd_card *card, int online);
+bool snd_card_is_online_state(struct snd_card *card);
 
 #define dev_to_snd_card(p)	container_of(p, struct snd_card, card_dev)
 

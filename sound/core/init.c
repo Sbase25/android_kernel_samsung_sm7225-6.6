@@ -16,6 +16,7 @@
 #include <linux/debugfs.h>
 #include <linux/completion.h>
 #include <linux/interrupt.h>
+#include <linux/poll.h>
 
 #include <sound/core.h>
 #include <sound/control.h>
@@ -349,6 +350,7 @@ static int snd_card_init(struct snd_card *card, struct device *parent,
 	atomic_set(&card->power_ref, 0);
 #endif
 	init_waitqueue_head(&card->remove_sleep);
+	init_waitqueue_head(&card->offline_poll_wait);
 	card->sync_irq = -1;
 
 	device_initialize(&card->card_dev);
@@ -879,6 +881,79 @@ static void trigger_card_free(void *data)
 	snd_card_free(data);
 }
 
+#ifdef CONFIG_SND_PROC_FS
+#define SND_CARD_STATE_MAX_LEN	32
+
+/* the audio HAL of Qualcomm waits here for a restart of the DSP */
+static ssize_t snd_card_state_read(struct snd_info_entry *entry,
+				   void *file_private_data, struct file *file,
+				   char __user *buf, size_t count, loff_t pos)
+{
+	struct snd_card *card = entry->private_data;
+	char buffer[SND_CARD_STATE_MAX_LEN];
+	int len;
+
+	len = scnprintf(buffer, sizeof(buffer), "%s\n",
+			READ_ONCE(card->offline) ? "OFFLINE" : "ONLINE");
+	return simple_read_from_buffer(buf, count, &pos, buffer, len);
+}
+
+static __poll_t snd_card_state_poll(struct snd_info_entry *entry,
+				    void *private_data, struct file *file,
+				    poll_table *wait)
+{
+	struct snd_card *card = entry->private_data;
+
+	poll_wait(file, &card->offline_poll_wait, wait);
+	if (xchg(&card->offline_change, 0))
+		return EPOLLIN | EPOLLPRI | EPOLLRDNORM;
+	return 0;
+}
+
+static const struct snd_info_entry_ops snd_card_state_proc_ops = {
+	.read = snd_card_state_read,
+	.poll = snd_card_state_poll,
+};
+
+static void snd_card_state_proc_new(struct snd_card *card)
+{
+	struct snd_info_entry *entry;
+
+	entry = snd_info_create_card_entry(card, "state", card->proc_root);
+	if (!entry)
+		return;
+	entry->private_data = card;
+	entry->size = SND_CARD_STATE_MAX_LEN;
+	entry->content = SNDRV_INFO_CONTENT_DATA;
+	entry->c.ops = &snd_card_state_proc_ops;
+}
+#else
+static inline void snd_card_state_proc_new(struct snd_card *card) { }
+#endif
+
+/**
+ * snd_card_change_online_state - mark a card as online or offline
+ * @card: soundcard structure
+ * @online: whether the DSP behind the card runs
+ */
+void snd_card_change_online_state(struct snd_card *card, int online)
+{
+	WRITE_ONCE(card->offline, !online);
+	xchg(&card->offline_change, 1);
+	wake_up_interruptible(&card->offline_poll_wait);
+}
+EXPORT_SYMBOL(snd_card_change_online_state);
+
+/**
+ * snd_card_is_online_state - return true when the card is online
+ * @card: soundcard structure
+ */
+bool snd_card_is_online_state(struct snd_card *card)
+{
+	return !READ_ONCE(card->offline);
+}
+EXPORT_SYMBOL(snd_card_is_online_state);
+
 /**
  *  snd_card_register - register the soundcard
  *  @card: soundcard structure
@@ -937,6 +1012,7 @@ int snd_card_register(struct snd_card *card)
 		}
 		snd_cards[card->number] = card;
 	}
+	snd_card_state_proc_new(card);
 	err = snd_info_card_register(card);
 	if (err < 0)
 		return err;

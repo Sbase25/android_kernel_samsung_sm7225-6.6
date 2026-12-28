@@ -62,6 +62,9 @@ struct snd_compress_ops {
 	int (*get_codec_caps)(struct snd_soc_component *component,
 			      struct snd_compr_stream *stream,
 			      struct snd_compr_codec_caps *codec);
+	int (*set_next_track_param)(struct snd_soc_component *component,
+				    struct snd_compr_stream *stream,
+				    union snd_codec_options *codec_options);
 };
 
 struct snd_soc_component_driver {
@@ -495,6 +498,8 @@ int snd_soc_component_compr_get_caps(struct snd_compr_stream *cstream,
 				     struct snd_compr_caps *caps);
 int snd_soc_component_compr_get_codec_caps(struct snd_compr_stream *cstream,
 					   struct snd_compr_codec_caps *codec);
+int snd_soc_component_compr_set_next_track_param(struct snd_compr_stream *cstream,
+						 union snd_codec_options *codec_options);
 int snd_soc_component_compr_ack(struct snd_compr_stream *cstream, size_t bytes);
 int snd_soc_component_compr_pointer(struct snd_compr_stream *cstream,
 				    struct snd_compr_tstamp *tstamp);

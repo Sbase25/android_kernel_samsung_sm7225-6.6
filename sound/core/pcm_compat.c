@@ -643,5 +643,9 @@ static long snd_pcm_ioctl_compat(struct file *file, unsigned int cmd, unsigned l
 #endif /* CONFIG_X86_X32_ABI */
 	}
 
+	/* calls of the driver of the platform itself */
+	if (_IOC_TYPE(cmd) == 'U')
+		return snd_pcm_common_ioctl(file, substream, cmd, argp);
+
 	return -ENOIOCTLCMD;
 }

@@ -770,6 +770,12 @@ struct snd_soc_dai_link {
 	/* Do not create a PCM for this DAI link (Backend link) */
 	unsigned int ignore:1;
 
+	/* The DSP moves the samples: the PCM of this link has no data for the host */
+	unsigned int no_host_mode:1;
+
+	/* The routes of the card connect this backend, not the link itself */
+	unsigned int dynamic_be:1;
+
 #ifdef CONFIG_SND_SOC_TOPOLOGY
 	struct snd_soc_dobj dobj; /* For topology */
 #endif
