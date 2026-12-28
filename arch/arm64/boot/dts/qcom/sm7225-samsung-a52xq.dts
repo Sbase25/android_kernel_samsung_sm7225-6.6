@@ -1194,8 +1194,9 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&charger_int_pin>;
 
-		io-channels = <&pm6150l_adc ADC5_GPIO2_100K_PU>;
-		io-channel-names = "battery";
+		io-channels = <&pm6150l_adc ADC5_GPIO2_100K_PU>,
+			      <&pm6150l_adc ADC5_GPIO3_100K_PU>;
+		io-channel-names = "battery", "charger";
 	};
 };
 
@@ -1227,8 +1228,63 @@
 #include "sm7225-samsung-a52xq-gpu.dtsi"
 #include "sm7225-samsung-a52xq-vendor.dtsi"
 
-/* thermistors on the battery and next to the charger */
+/* The warmth of the board, for Android's thermal service */
+/ {
+	thermistor-ap {
+		compatible = "samsung,sec-thermistor";
+		label = "sec-ap-thermistor";
+		io-channels = <&pm6150l_adc ADC5_AMUX_THM2_100K_PU>;
+	};
+
+	thermistor-pa {
+		compatible = "samsung,sec-thermistor";
+		label = "sec-pa-thermistor";
+		io-channels = <&pm6150l_adc ADC5_GPIO1_100K_PU>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pa_therm_default>;
+	};
+
+	thermistor-wf {
+		compatible = "samsung,sec-thermistor";
+		label = "sec-wf-thermistor";
+		io-channels = <&pm6150l_adc ADC5_AMUX_THM3_100K_PU>;
+	};
+};
+
+&pm6150l_gpios {
+	pa_therm_default: pa-therm-default-state {
+		pins = "gpio5";
+		function = "normal";
+		bias-high-impedance;
+	};
+};
+
+/* thermistors on the board, on the battery and next to the charger */
 &pm6150l_adc {
+	channel@4e {
+		reg = <ADC5_AMUX_THM2_100K_PU>;
+		label = "ap_therm";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		qcom,pre-scaling = <1 1>;
+	};
+
+	channel@4f {
+		reg = <ADC5_AMUX_THM3_100K_PU>;
+		label = "wf_therm";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		qcom,pre-scaling = <1 1>;
+	};
+
+	channel@52 {
+		reg = <ADC5_GPIO1_100K_PU>;
+		label = "pa_therm";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		qcom,pre-scaling = <1 1>;
+	};
+
 	channel@53 {
 		reg = <ADC5_GPIO2_100K_PU>;
 		label = "battery_therm";

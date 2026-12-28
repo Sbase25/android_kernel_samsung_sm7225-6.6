@@ -38,6 +38,7 @@ obj-$(CONFIG_HMC6352)		+= hmc6352.o
 obj-y				+= eeprom/
 obj-$(CONFIG_ET7XX_FP)		+= et7xx_fp.o
 obj-$(CONFIG_SEC_CLASS)		+= sec_class.o
+obj-$(CONFIG_SEC_THERMISTOR)	+= sec_thermistor.o
 obj-$(CONFIG_SAMSUNG_DC_VIBRATOR)	+= samsung_dc_vibrator.o
 obj-y				+= cb710/
 obj-$(CONFIG_VMWARE_BALLOON)	+= vmw_balloon.o

@@ -605,6 +605,17 @@ config SEC_CLASS
 	  services of Samsung phones use. Selected by the drivers that add
 	  files to it.
 
+config SEC_THERMISTOR
+	tristate "Board thermistors for Samsung's Android services"
+	depends on OF && IIO
+	select SEC_CLASS
+	help
+	  Shows the temperature of the thermistors on the board of Samsung
+	  phones in /sys/class/sec, where Android's thermal service reads it.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called sec_thermistor.
+
 config SAMSUNG_DC_VIBRATOR
 	tristate "Vibration motor on a GPIO for Samsung phones"
 	depends on OF && GPIOLIB
