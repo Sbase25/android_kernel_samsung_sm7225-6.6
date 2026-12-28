@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Display of the Samsung Galaxy A52 5G (SM-A526B, a52xq)
+ */
+
+/ {
+	/* The I/O supply stays on, also while the panel is off */
+	panel_vddi: regulator-panel-vddi {
+		compatible = "regulator-fixed";
+		regulator-name = "panel_vddi";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		gpio = <&tlmm 51 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		regulator-always-on;
+	};
+};
+
+&soc {
+	refgen: regulator@88e7000 {
+		compatible = "qcom,sm8250-refgen-regulator";
+		reg = <0 0x088e7000 0 0x60>;
+	};
+};
+
+&mdss {
+	/* The bootloader leaves the display controller running */
+	resets = <&dispcc DISP_CC_MDSS_CORE_BCR>;
+
+	interconnects = <&mmss_noc MASTER_MDP_PORT0 QCOM_ICC_TAG_ALWAYS
+			 &clk_virt SLAVE_EBI_CH0 QCOM_ICC_TAG_ALWAYS>,
+			<&gem_noc MASTER_AMPSS_M0 QCOM_ICC_TAG_ACTIVE_ONLY
+			 &config_noc SLAVE_DISPLAY_CFG QCOM_ICC_TAG_ACTIVE_ONLY>;
+	interconnect-names = "mdp0-mem", "cpu-cfg";
+
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	vdda-supply = <&vreg_l22a>;
+	refgen-supply = <&refgen>;
+
+	status = "okay";
+
+	panel@0 {
+		compatible = "samsung,s6e3fc3-ams646yd01";
+		reg = <0>;
+
+		vci-supply = <&vreg_l8a>;
+		vddi-supply = <&panel_vddi>;
+		reset-gpios = <&tlmm 73 GPIO_ACTIVE_LOW>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&panel_reset_pin>, <&panel_te_pin>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	data-lanes = <0 1 2 3>;
+	remote-endpoint = <&panel_in>;
+};
+
+&mdss_dsi0_phy {
+	status = "okay";
+};
+
+&tlmm {
+	panel_reset_pin: panel-reset-state {
+		pins = "gpio73";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	panel_te_pin: panel-te-state {
+		pins = "gpio23";
+		function = "mdp_vsync";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+};

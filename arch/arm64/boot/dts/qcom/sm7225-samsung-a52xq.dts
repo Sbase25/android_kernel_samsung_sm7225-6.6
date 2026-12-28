@@ -440,6 +440,12 @@
 
 &tlmm {
 	gpio-reserved-ranges = <13 4>, <86 2>;
+
+	touch_int_pin: touch-int-state {
+		pins = "gpio22";
+		function = "gpio";
+		bias-disable;
+	};
 };
 
 &ufs_mem_hc {
@@ -1043,6 +1049,18 @@
 &i2c8 {
 	clock-frequency = <400000>;
 	status = "okay";
+
+	touchscreen@49 {
+		compatible = "st,fts5cu56a";
+		reg = <0x49>;
+		interrupts-extended = <&tlmm 22 IRQ_TYPE_LEVEL_LOW>;
+
+		avdd-supply = <&vreg_l6a>;
+		dvdd-supply = <&vreg_l11a>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&touch_int_pin>;
+	};
 };
 
 /* USB-PD sm5714 @33, camera regulator pm8008 @8/9 */
@@ -1051,4 +1069,5 @@
 	status = "okay";
 };
 
+#include "sm7225-samsung-a52xq-display.dtsi"
 #include "sm7225-samsung-a52xq-gpu.dtsi"
