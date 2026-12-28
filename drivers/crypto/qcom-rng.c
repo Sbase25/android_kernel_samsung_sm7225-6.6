@@ -30,6 +30,7 @@
 #define WORD_SZ			4
 
 #define QCOM_TRNG_QUALITY	1024
+#define QCOM_PRNG_QUALITY	1
 
 struct qcom_rng {
 	struct mutex lock;
@@ -46,6 +47,7 @@ struct qcom_rng_ctx {
 struct qcom_rng_of_data {
 	bool skip_init;
 	bool hwrng_support;
+	unsigned short hwrng_quality;
 };
 
 static struct qcom_rng *qcom_rng_dev;
@@ -209,7 +211,7 @@ static int qcom_rng_probe(struct platform_device *pdev)
 	if (rng->of_data->hwrng_support) {
 		rng->hwrng.name = "qcom_hwrng";
 		rng->hwrng.read = qcom_hwrng_read;
-		rng->hwrng.quality = QCOM_TRNG_QUALITY;
+		rng->hwrng.quality = rng->of_data->hwrng_quality;
 		ret = devm_hwrng_register(&pdev->dev, &rng->hwrng);
 		if (ret) {
 			dev_err(&pdev->dev, "Register hwrng failed: %d\n", ret);
@@ -238,14 +240,21 @@ struct qcom_rng_of_data qcom_prng_of_data = {
 	.hwrng_support = false,
 };
 
+/*
+ * A pseudo random generator that the firmware seeds from hardware. Android
+ * wants to read it from /dev/hw_random at boot. The quality says that the
+ * kernel must not count on its entropy, zero would mean the maximum.
+ */
 struct qcom_rng_of_data qcom_prng_ee_of_data = {
 	.skip_init = true,
-	.hwrng_support = false,
+	.hwrng_support = true,
+	.hwrng_quality = QCOM_PRNG_QUALITY,
 };
 
 struct qcom_rng_of_data qcom_trng_of_data = {
 	.skip_init = true,
 	.hwrng_support = true,
+	.hwrng_quality = QCOM_TRNG_QUALITY,
 };
 
 static const struct acpi_device_id __maybe_unused qcom_rng_acpi_match[] = {
