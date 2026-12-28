@@ -641,16 +641,15 @@ static int adsp_start(struct rproc *rproc)
 	ret = qcom_scm_pas_auth_and_reset(adsp->pas_id);
 
 	trace_rproc_qcom_event(dev_name(adsp->dev), "Q6_auth_reset", "exit");
-	if (ret)
-		panic("Panicking, auth and reset failed for remoteproc %s ret=%d\n",
-				rproc->name, ret);
+	if (ret) {
+		dev_err(adsp->dev, "auth and reset failed: %d\n", ret);
+		goto unlock_pas_metadata;
+	}
 	trace_rproc_qcom_event(dev_name(adsp->dev), "Q6_auth_reset", "exit");
 
 	if (!qcom_pil_timeouts_disabled()) {
 		ret = qcom_q6v5_wait_for_start(&adsp->q6v5, msecs_to_jiffies(5000));
-		if (rproc->recovery_disabled && ret)
-			panic("Panicking, remoteproc %s failed to bootup.\n", adsp->rproc->name);
-		else if (ret == -ETIMEDOUT) {
+		if (ret == -ETIMEDOUT) {
 			dev_err(adsp->dev, "start timed out\n");
 			goto release_pas_metadata;
 		}
@@ -673,8 +672,7 @@ unlock_pas_metadata:
 		if (err && adsp->decrypt_shutdown)
 			err = adsp_shutdown_poll_decrypt(adsp);
 		if (err)
-			panic("Panicking, remoteproc %s failed to unlock pas_metadata.\n",
-			      rproc->name);
+			dev_err(adsp->dev, "failed to unlock pas_metadata: %d\n", err);
 	}
 release_pas_metadata:
 	qcom_scm_pas_metadata_release(&adsp->pas_metadata, dev);
@@ -1076,7 +1074,7 @@ static int adsp_stop(struct rproc *rproc)
 		ret = adsp_shutdown_poll_decrypt(adsp);
 
 	if (ret)
-		panic("Panicking, remoteproc %s failed to shutdown.\n", rproc->name);
+		dev_err(adsp->dev, "failed to shutdown: %d\n", ret);
 
 	if (adsp->dtb_pas_id) {
 		ret = qcom_scm_pas_shutdown(adsp->dtb_pas_id);
@@ -1423,7 +1421,7 @@ static int adsp_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	}
 
-	rproc->recovery_disabled = true;
+	rproc->recovery_disabled = false;
 	rproc->auto_boot = desc->auto_boot;
 	if (desc->uses_elf64)
 		rproc_coredump_set_elf_info(rproc, ELFCLASS64, EM_NONE);
@@ -1444,7 +1442,7 @@ static int adsp_probe(struct platform_device *pdev)
 	adsp->region_assign_shared = desc->region_assign_shared;
 	adsp->dma_phys_below_32b = desc->dma_phys_below_32b;
 	adsp->check_status = desc->check_status;
-	adsp->subsys_recovery_disabled = true;
+	adsp->subsys_recovery_disabled = false;
 
 	if (dtb_fw_name) {
 		adsp->dtb_firmware_name = dtb_fw_name;
