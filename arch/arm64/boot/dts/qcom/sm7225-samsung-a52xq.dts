@@ -188,6 +188,10 @@
 	};
 };
 
+&camcc {
+	clock-names = "bi_tcxo";
+};
+
 &apps_rsc {
 	regulators-0 {
 		compatible = "qcom,pm6350-rpmh-regulators";
@@ -1150,3 +1154,4 @@
 };
 #include "sm7225-samsung-a52xq-audio.dtsi"
 #include "sm7225-samsung-a52xq-camera.dtsi"
+#include "sm7225-samsung-a52xq-video.dtsi"

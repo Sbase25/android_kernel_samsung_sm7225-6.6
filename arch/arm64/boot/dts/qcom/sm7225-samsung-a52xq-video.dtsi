@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Video encoder and decoder (Venus) of the Samsung Galaxy A52 5G, with the
+ * bindings of the vendor driver, because the codec library of the phone needs
+ * the interface of that driver.
+ */
+
+#include <dt-bindings/clock/qcom,sm6350-videocc.h>
+
+/ {
+	video_mvsc_gdsc: regulator-video-mvsc-gdsc {
+		compatible = "samsung,a52-gdsc-regulator";
+		regulator-name = "video_mvsc_gdsc";
+		power-domains = <&videocc MVSC_GDSC>;
+	};
+
+	video_mvs0_gdsc: regulator-video-mvs0-gdsc {
+		compatible = "samsung,a52-gdsc-regulator";
+		regulator-name = "video_mvs0_gdsc";
+		power-domains = <&videocc MVS0_GDSC>;
+	};
+};
+
+&soc {
+	videocc: clock-controller@aaf0000 {
+		compatible = "qcom,sm6350-videocc";
+		reg = <0 0x0aaf0000 0 0x10000>;
+		clocks = <&rpmhcc RPMH_CXO_CLK>,
+			 <&gcc GCC_VIDEO_AHB_CLK>;
+		clock-names = "bi_tcxo", "cfg_ahb_clk";
+		#clock-cells = <1>;
+		#reset-cells = <1>;
+		#power-domain-cells = <1>;
+	};
+
+	qcom,vidc0@aa00000 {
+		compatible = "qcom,msm-vidc", "qcom,lagoon-vidc";
+		reg = <0 0x0aa00000 0 0x100000>;
+		interrupts = <GIC_SPI 174 IRQ_TYPE_LEVEL_HIGH>;
+		sku-index = <0>;
+		memory-region = <&pil_video_mem>;
+
+		iris-ctl-supply = <&video_mvsc_gdsc>;
+		vcodec-supply = <&video_mvs0_gdsc>;
+
+		clocks = <&videocc VIDEO_CC_MVSC_CTL_AXI_CLK>,
+			 <&videocc VIDEO_CC_MVS0_AXI_CLK>,
+			 <&videocc VIDEO_CC_MVSC_CORE_CLK>,
+			 <&videocc VIDEO_CC_MVS0_CORE_CLK>,
+			 <&videocc VIDEO_CC_VENUS_AHB_CLK>;
+		clock-names = "video_cc_mvsc_ctl_axi", "video_cc_mvs0_ctl_axi",
+			      "core_clk", "vcodec_clk", "iface_clk";
+		qcom,proxy-clock-names = "video_cc_mvsc_ctl_axi",
+					 "video_cc_mvs0_ctl_axi",
+					 "core_clk", "vcodec_clk", "iface_clk";
+		/* which of them follow the load */
+		qcom,clock-configs = <0 0 1 1 0>;
+		qcom,allowed-clock-rates = <133250000 240000000 300000000
+					    380000000 460000000>;
+		qcom,reg-presets = <0xb0084 0x0>, <0xb0088 0x0>;
+
+		interconnects = <&gem_noc MASTER_AMPSS_M0 QCOM_ICC_TAG_ALWAYS
+				 &config_noc SLAVE_VENUS_CFG QCOM_ICC_TAG_ALWAYS>,
+				<&mmss_noc MASTER_VIDEO_P0 QCOM_ICC_TAG_ALWAYS
+				 &clk_virt SLAVE_EBI_CH0 QCOM_ICC_TAG_ALWAYS>,
+				<&mmss_noc MASTER_VIDEO_P0 QCOM_ICC_TAG_ALWAYS
+				 &clk_virt SLAVE_EBI_CH0 QCOM_ICC_TAG_ALWAYS>;
+		interconnect-names = "cnoc", "venus-ddr", "venus-arm9-ddr";
+
+		bus_cnoc {
+			compatible = "qcom,msm-vidc,bus";
+			label = "cnoc";
+			qcom,bus-master = <1>;
+			qcom,bus-slave = <0x254>;
+			qcom,mode = "performance";
+			qcom,bus-range-kbps = <762 762>;
+		};
+
+		venus_bus_ddr {
+			compatible = "qcom,msm-vidc,bus";
+			label = "venus-ddr";
+			qcom,bus-master = <0x3f>;
+			qcom,bus-slave = <0x200>;
+			qcom,mode = "venus-ddr";
+			qcom,bus-range-kbps = <762 15000000>;
+		};
+
+		arm9_bus_ddr {
+			compatible = "qcom,msm-vidc,bus";
+			label = "venus-arm9-ddr";
+			qcom,bus-master = <0x3f>;
+			qcom,bus-slave = <0x200>;
+			qcom,mode = "performance";
+			qcom,bus-range-kbps = <1000 1000>;
+		};
+
+		non_secure_cb {
+			compatible = "qcom,msm-vidc,context-bank";
+			label = "venus_ns";
+			iommus = <&apps_smmu 0xc00 0x20>;
+			qcom,iommu-dma-addr-pool = <0x25800000 0xba800000>;
+			qcom,iommu-faults = "non-fatal";
+			buffer-types = <0xfff>;
+			virtual-addr-pool = <0x25800000 0xba800000>;
+		};
+	};
+};
