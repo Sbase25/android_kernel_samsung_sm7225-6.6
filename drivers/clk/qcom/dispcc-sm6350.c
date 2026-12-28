@@ -42,7 +42,11 @@ static const struct alpha_pll_config disp_cc_pll0_config = {
 	.config_ctl_hi_val = 0x00002067,
 	.test_ctl_val = 0x40000000,
 	.test_ctl_hi_val = 0x00000002,
-	.user_ctl_val = 0x00000000,
+	/*
+	 * The bootloader leaves this PLL running for its splash screen. The
+	 * enable path skips a running PLL, so keep the outputs enabled here.
+	 */
+	.user_ctl_val = 0x00000007,
 	.user_ctl_hi_val = 0x00004805,
 };
 
@@ -678,8 +682,17 @@ static struct clk_branch disp_cc_xo_clk = {
 	},
 };
 
+/*
+ * The memories inside the display core (scaler line buffers, prefetch
+ * buffers) hang off these clocks. Without the force-on bits they stay
+ * down after the domain was collapsed once, and all fetches return zeros.
+ */
+static unsigned int mdss_gdsc_cxcs[] = { 0x1010, 0x1018, 0x1020 };
+
 static struct gdsc mdss_gdsc = {
 	.gdscr = 0x1004,
+	.cxcs = mdss_gdsc_cxcs,
+	.cxc_count = ARRAY_SIZE(mdss_gdsc_cxcs),
 	.en_rest_wait_val = 0x2,
 	.en_few_wait_val = 0x2,
 	.clk_dis_wait_val = 0xf,
@@ -731,6 +744,11 @@ static struct gdsc *disp_cc_sm6350_gdscs[] = {
 	[MDSS_GDSC] = &mdss_gdsc,
 };
 
+static const struct qcom_reset_map disp_cc_sm6350_resets[] = {
+	[DISP_CC_MDSS_CORE_BCR] = { 0x1000 },
+	[DISP_CC_MDSS_RSCC_BCR] = { 0x2000 },
+};
+
 static const struct regmap_config disp_cc_sm6350_regmap_config = {
 	.reg_bits = 32,
 	.reg_stride = 4,
@@ -745,6 +763,8 @@ static const struct qcom_cc_desc disp_cc_sm6350_desc = {
 	.num_clks = ARRAY_SIZE(disp_cc_sm6350_clocks),
 	.gdscs = disp_cc_sm6350_gdscs,
 	.num_gdscs = ARRAY_SIZE(disp_cc_sm6350_gdscs),
+	.resets = disp_cc_sm6350_resets,
+	.num_resets = ARRAY_SIZE(disp_cc_sm6350_resets),
 };
 
 static const struct of_device_id disp_cc_sm6350_match_table[] = {
