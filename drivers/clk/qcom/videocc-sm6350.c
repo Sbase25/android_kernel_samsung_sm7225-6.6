@@ -322,6 +322,8 @@ static struct gdsc mvs0_gdsc = {
 	.pd = {
 		.name = "mvs0_gdsc",
 	},
+	/* Switching this one while its controller is off hangs the bus. */
+	.parent = &mvsc_gdsc.pd,
 	.pwrsts = PWRSTS_OFF_ON,
 };
 
