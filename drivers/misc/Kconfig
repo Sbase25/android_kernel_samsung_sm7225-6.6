@@ -598,6 +598,13 @@ config ET7XX_FP
 	  To compile this driver as a module, choose M here: the module
 	  will be called et7xx_fp.
 
+config SEC_CLASS
+	bool
+	help
+	  The device class "sec" with the control files that the Android
+	  services of Samsung phones use. Selected by the drivers that add
+	  files to it.
+
 config SAMSUNG_DC_VIBRATOR
 	tristate "Vibration motor on a GPIO for Samsung phones"
 	depends on OF && GPIOLIB
