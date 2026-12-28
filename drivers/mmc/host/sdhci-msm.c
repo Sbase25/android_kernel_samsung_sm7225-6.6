@@ -5457,11 +5457,8 @@ static __maybe_unused int sdhci_msm_runtime_resume(struct device *dev)
 
 	dev_pm_opp_set_rate(dev, msm_host->clk_rate);
 
-	if (!qos_req)
-		return 0;
-
-	sdhci_msm_vote_pmqos(msm_host->mmc,
-			msm_host->sdhci_qos->active_mask);
+	if (qos_req)
+		sdhci_msm_vote_pmqos(msm_host->mmc, qos_req->active_mask);
 
 	ret = sdhci_msm_ice_resume(msm_host);
 	if (ret)
