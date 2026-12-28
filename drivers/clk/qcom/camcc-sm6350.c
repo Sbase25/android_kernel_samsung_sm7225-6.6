@@ -39,6 +39,7 @@ static struct pll_vco fabia_vco[] = {
 /* 600MHz configuration */
 static const struct alpha_pll_config camcc_pll0_config = {
 	.l = 0x1f,
+	.cal_l = 0x22,
 	.alpha = 0x4000,
 	.config_ctl_val = 0x20485699,
 	.config_ctl_hi_val = 0x00002067,
@@ -91,6 +92,7 @@ static struct clk_alpha_pll_postdiv camcc_pll0_out_even = {
 /* 808MHz configuration */
 static const struct alpha_pll_config camcc_pll1_config = {
 	.l = 0x2a,
+	.cal_l = 0x2c,
 	.alpha = 0x1555,
 	.config_ctl_val = 0x20485699,
 	.config_ctl_hi_val = 0x00002067,
@@ -205,6 +207,7 @@ static struct clk_alpha_pll_postdiv camcc_pll2_out_main = {
 /* 384MHz configuration */
 static const struct alpha_pll_config camcc_pll3_config = {
 	.l = 0x14,
+	.cal_l = 0x16,
 	.alpha = 0x0,
 	.config_ctl_val = 0x20485699,
 	.config_ctl_hi_val = 0x00002067,
@@ -370,6 +373,7 @@ static struct clk_rcg2 camcc_bps_clk_src = {
 		.name = "camcc_bps_clk_src",
 		.parent_data = camcc_parent_data_1,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_1),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -391,6 +395,7 @@ static struct clk_rcg2 camcc_cci_0_clk_src = {
 		.name = "camcc_cci_0_clk_src",
 		.parent_data = camcc_parent_data_0,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_0),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -405,6 +410,7 @@ static struct clk_rcg2 camcc_cci_1_clk_src = {
 		.name = "camcc_cci_1_clk_src",
 		.parent_data = camcc_parent_data_0,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_0),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -427,6 +433,7 @@ static struct clk_rcg2 camcc_cphy_rx_clk_src = {
 		.name = "camcc_cphy_rx_clk_src",
 		.parent_data = camcc_parent_data_2,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_2),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -446,6 +453,7 @@ static struct clk_rcg2 camcc_csi0phytimer_clk_src = {
 		.name = "camcc_csi0phytimer_clk_src",
 		.parent_data = camcc_parent_data_0,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_0),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -460,6 +468,7 @@ static struct clk_rcg2 camcc_csi1phytimer_clk_src = {
 		.name = "camcc_csi1phytimer_clk_src",
 		.parent_data = camcc_parent_data_0,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_0),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -474,6 +483,7 @@ static struct clk_rcg2 camcc_csi2phytimer_clk_src = {
 		.name = "camcc_csi2phytimer_clk_src",
 		.parent_data = camcc_parent_data_0,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_0),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -488,6 +498,7 @@ static struct clk_rcg2 camcc_csi3phytimer_clk_src = {
 		.name = "camcc_csi3phytimer_clk_src",
 		.parent_data = camcc_parent_data_0,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_0),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -510,6 +521,7 @@ static struct clk_rcg2 camcc_fast_ahb_clk_src = {
 		.name = "camcc_fast_ahb_clk_src",
 		.parent_data = camcc_parent_data_4,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_4),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -532,6 +544,7 @@ static struct clk_rcg2 camcc_icp_clk_src = {
 		.name = "camcc_icp_clk_src",
 		.parent_data = camcc_parent_data_5,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_5),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -555,7 +568,7 @@ static struct clk_rcg2 camcc_ife_0_clk_src = {
 		.name = "camcc_ife_0_clk_src",
 		.parent_data = camcc_parent_data_1,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_1),
-		.flags = CLK_SET_RATE_PARENT,
+		.flags = CLK_SET_RATE_PARENT | CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -570,6 +583,7 @@ static struct clk_rcg2 camcc_ife_0_csid_clk_src = {
 		.name = "camcc_ife_0_csid_clk_src",
 		.parent_data = camcc_parent_data_2,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_2),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -584,7 +598,7 @@ static struct clk_rcg2 camcc_ife_1_clk_src = {
 		.name = "camcc_ife_1_clk_src",
 		.parent_data = camcc_parent_data_1,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_1),
-		.flags = CLK_SET_RATE_PARENT,
+		.flags = CLK_SET_RATE_PARENT | CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -599,6 +613,7 @@ static struct clk_rcg2 camcc_ife_1_csid_clk_src = {
 		.name = "camcc_ife_1_csid_clk_src",
 		.parent_data = camcc_parent_data_2,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_2),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -613,6 +628,7 @@ static struct clk_rcg2 camcc_ife_2_clk_src = {
 		.name = "camcc_ife_2_clk_src",
 		.parent_data = camcc_parent_data_1,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_1),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -627,6 +643,7 @@ static struct clk_rcg2 camcc_ife_2_csid_clk_src = {
 		.name = "camcc_ife_2_csid_clk_src",
 		.parent_data = camcc_parent_data_2,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_2),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -649,6 +666,7 @@ static struct clk_rcg2 camcc_ife_lite_clk_src = {
 		.name = "camcc_ife_lite_clk_src",
 		.parent_data = camcc_parent_data_6,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_6),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -663,6 +681,7 @@ static struct clk_rcg2 camcc_ife_lite_csid_clk_src = {
 		.name = "camcc_ife_lite_csid_clk_src",
 		.parent_data = camcc_parent_data_2,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_2),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -686,7 +705,7 @@ static struct clk_rcg2 camcc_ipe_0_clk_src = {
 		.name = "camcc_ipe_0_clk_src",
 		.parent_data = camcc_parent_data_7,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_7),
-		.flags = CLK_SET_RATE_PARENT,
+		.flags = CLK_SET_RATE_PARENT | CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -711,6 +730,7 @@ static struct clk_rcg2 camcc_jpeg_clk_src = {
 		.name = "camcc_jpeg_clk_src",
 		.parent_data = camcc_parent_data_1,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_1),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -733,6 +753,7 @@ static struct clk_rcg2 camcc_lrme_clk_src = {
 		.name = "camcc_lrme_clk_src",
 		.parent_data = camcc_parent_data_8,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_8),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -754,6 +775,7 @@ static struct clk_rcg2 camcc_mclk0_clk_src = {
 		.name = "camcc_mclk0_clk_src",
 		.parent_data = camcc_parent_data_3,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_3),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -768,6 +790,7 @@ static struct clk_rcg2 camcc_mclk1_clk_src = {
 		.name = "camcc_mclk1_clk_src",
 		.parent_data = camcc_parent_data_3,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_3),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -782,6 +805,7 @@ static struct clk_rcg2 camcc_mclk2_clk_src = {
 		.name = "camcc_mclk2_clk_src",
 		.parent_data = camcc_parent_data_3,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_3),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -796,6 +820,7 @@ static struct clk_rcg2 camcc_mclk3_clk_src = {
 		.name = "camcc_mclk3_clk_src",
 		.parent_data = camcc_parent_data_3,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_3),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -810,6 +835,7 @@ static struct clk_rcg2 camcc_mclk4_clk_src = {
 		.name = "camcc_mclk4_clk_src",
 		.parent_data = camcc_parent_data_3,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_3),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -829,6 +855,7 @@ static struct clk_rcg2 camcc_slow_ahb_clk_src = {
 		.name = "camcc_slow_ahb_clk_src",
 		.parent_data = camcc_parent_data_9,
 		.num_parents = ARRAY_SIZE(camcc_parent_data_9),
+		.flags = CLK_OPS_PARENT_ENABLE,
 		.ops = &clk_rcg2_ops,
 	},
 };
