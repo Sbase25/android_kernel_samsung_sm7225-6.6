@@ -12,6 +12,8 @@
 #include <linux/irqdesc.h>
 #include <linux/irqchip/chained_irq.h>
 #include <linux/of_platform.h>
+#include <linux/of.h>
+#include <linux/of_address.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
 #include <linux/reset.h>
@@ -332,66 +334,115 @@ static void msm_mdss_destroy(struct msm_mdss *msm_mdss)
 /* the pipes of this chip: VIG0, DMA0, DMA1 and DMA2 */
 #define A52_VBIF_XINS			(BIT(0) | BIT(1) | BIT(5) | BIT(9))
 #define A52_LINES			2400
+/* power switch of the MDSS in the display clock controller */
+#define A52_MDSS_GDSCR			0x1004
+
+static struct {
+	void __iomem *base;
+	struct clk *clocks[3];
+} a52_splash;
 
 /*
  * The bootloader of the Galaxy A52 5G leaves the command mode interface in
- * autorefresh for its splash screen. Resetting the core in the middle of such
- * a fetch can hang the bus, so let the last frame finish first and make sure
- * that no pipe has a request on its way.
+ * autorefresh for its splash screen. The IOMMU moves the display from bypass
+ * to translation before any probe function runs, and a frame that is on its
+ * way at that moment, or during the core reset, can hang the bus. So stop the
+ * refresh as soon as this driver loads and keep the pipes halted until the
+ * core has been reset.
  */
-static void __iomem *msm_mdss_quiesce_splash(struct device *dev)
+static void __init msm_mdss_stop_splash(void)
 {
-	struct platform_device *pdev = to_platform_device(dev);
-	struct resource *res;
-	void __iomem *base;
+	struct device_node *np;
+	void __iomem *regs;
+	struct resource res;
+	int i, ret;
 	u32 val;
 
 	if (!of_machine_is_compatible("samsung,a52xq"))
-		return NULL;
-
-	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "mdss");
-	if (!res)
-		return NULL;
-
-	base = ioremap(res->start, 0xb1000);
-	if (!base)
-		return NULL;
-
-	if (readl(base + A52_INTF1_AUTOREFRESH) & BIT(31)) {
-		writel(0, base + A52_INTF1_AUTOREFRESH);
-		msleep(40);
-		if (readl_poll_timeout(base + A52_INTF1_OUT_LINE_COUNT, val,
-				       !(val & 0xffff) || (val & 0xffff) >= A52_LINES,
-				       100, 50000))
-			dev_warn(dev, "splash screen still running, line %u\n",
-				 val & 0xffff);
-	}
-
-	val = readl(base + A52_VBIF_XIN_HALT_CTRL0);
-	writel(val | A52_VBIF_XINS, base + A52_VBIF_XIN_HALT_CTRL0);
-	if (readl_poll_timeout(base + A52_VBIF_XIN_HALT_CTRL1, val,
-			       (val & A52_VBIF_XINS) == A52_VBIF_XINS, 100, 20000))
-		dev_warn(dev, "pipes still busy: %#x\n", val);
-
-	return base;
-}
-
-static void msm_mdss_resume_pipes(void __iomem *base)
-{
-	u32 val;
-
-	if (!base)
 		return;
 
-	val = readl(base + A52_VBIF_XIN_HALT_CTRL0);
-	writel(val & ~A52_VBIF_XINS, base + A52_VBIF_XIN_HALT_CTRL0);
-	iounmap(base);
+	/* no power means no splash screen and registers that do not answer */
+	np = of_find_compatible_node(NULL, NULL, "qcom,sm6350-dispcc");
+	regs = of_iomap(np, 0);
+	of_node_put(np);
+	if (!regs)
+		return;
+	val = readl(regs + A52_MDSS_GDSCR);
+	iounmap(regs);
+	if (!(val & BIT(31)))
+		return;
+
+	np = of_find_compatible_node(NULL, NULL, "qcom,sm6350-mdss");
+	if (!np || of_address_to_resource(np, 0, &res))
+		goto put_node;
+
+	for (i = 0; i < ARRAY_SIZE(a52_splash.clocks); i++) {
+		struct clk *clk = of_clk_get(np, i);
+
+		if (IS_ERR(clk))
+			goto put_clocks;
+		ret = clk_prepare_enable(clk);
+		if (ret) {
+			clk_put(clk);
+			goto put_clocks;
+		}
+		a52_splash.clocks[i] = clk;
+	}
+
+	regs = ioremap(res.start, 0xb1000);
+	if (!regs)
+		goto put_clocks;
+
+	if (readl(regs + A52_INTF1_AUTOREFRESH) & BIT(31)) {
+		writel(0, regs + A52_INTF1_AUTOREFRESH);
+		msleep(40);
+		if (readl_poll_timeout(regs + A52_INTF1_OUT_LINE_COUNT, val,
+				       !(val & 0xffff) || (val & 0xffff) >= A52_LINES,
+				       100, 50000))
+			pr_warn("splash screen still running, line %u\n", val & 0xffff);
+	}
+
+	val = readl(regs + A52_VBIF_XIN_HALT_CTRL0);
+	writel(val | A52_VBIF_XINS, regs + A52_VBIF_XIN_HALT_CTRL0);
+	if (readl_poll_timeout(regs + A52_VBIF_XIN_HALT_CTRL1, val,
+			       (val & A52_VBIF_XINS) == A52_VBIF_XINS, 100, 20000))
+		pr_warn("display pipes still busy: %#x\n", val);
+
+	a52_splash.base = regs;
+	of_node_put(np);
+	return;
+
+put_clocks:
+	while (i--) {
+		clk_disable_unprepare(a52_splash.clocks[i]);
+		clk_put(a52_splash.clocks[i]);
+	}
+put_node:
+	of_node_put(np);
+}
+
+static void msm_mdss_release_splash(void)
+{
+	int i;
+	u32 val;
+
+	if (!a52_splash.base)
+		return;
+
+	val = readl(a52_splash.base + A52_VBIF_XIN_HALT_CTRL0);
+	writel(val & ~A52_VBIF_XINS, a52_splash.base + A52_VBIF_XIN_HALT_CTRL0);
+	iounmap(a52_splash.base);
+	a52_splash.base = NULL;
+
+	for (i = ARRAY_SIZE(a52_splash.clocks) - 1; i >= 0; i--) {
+		clk_disable_unprepare(a52_splash.clocks[i]);
+		clk_put(a52_splash.clocks[i]);
+	}
 }
 
 static int msm_mdss_reset(struct device *dev)
 {
 	struct reset_control *reset;
-	void __iomem *base;
 
 	reset = reset_control_get_optional_exclusive(dev, NULL);
 	if (!reset) {
@@ -402,8 +453,6 @@ static int msm_mdss_reset(struct device *dev)
 				     "failed to acquire mdss reset\n");
 	}
 
-	base = msm_mdss_quiesce_splash(dev);
-
 	reset_control_assert(reset);
 	/*
 	 * Tests indicate that reset has to be held for some period of time,
@@ -411,7 +460,7 @@ static int msm_mdss_reset(struct device *dev)
 	 */
 	msleep(20);
 	reset_control_deassert(reset);
-	msm_mdss_resume_pipes(base);
+	msm_mdss_release_splash();
 
 	reset_control_put(reset);
 
@@ -738,6 +787,7 @@ static struct platform_driver mdss_platform_driver = {
 
 void __init msm_mdss_register(void)
 {
+	msm_mdss_stop_splash();
 	platform_driver_register(&mdss_platform_driver);
 }
 
