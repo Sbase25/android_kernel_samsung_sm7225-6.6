@@ -41,6 +41,7 @@ obj-$(CONFIG_SEC_CLASS)		+= sec_class.o
 obj-$(CONFIG_SEC_THERMISTOR)	+= sec_thermistor.o
 obj-$(CONFIG_SAMSUNG_DC_VIBRATOR)	+= samsung_dc_vibrator.o
 obj-$(CONFIG_SEC_ARGOS)		+= sec_argos.o
+obj-$(CONFIG_SEC_POWER_ON_ALARM)	+= sec_power_on_alarm.o
 obj-y				+= cb710/
 obj-$(CONFIG_VMWARE_BALLOON)	+= vmw_balloon.o
 obj-$(CONFIG_PCH_PHUB)		+= pch_phub.o

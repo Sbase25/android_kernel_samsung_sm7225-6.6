@@ -624,6 +624,13 @@ config SEC_ARGOS
 	  writes it to /dev/network_throughput. Say Y or M to raise the
 	  frequencies of the processors when the network is fast.
 
+config SEC_POWER_ON_ALARM
+	tristate "Alarm that starts a Samsung phone that is switched off"
+	depends on RTC_CLASS && OF
+	help
+	  Say Y or M to let Android start the phone in time for the alarm clock
+	  when it is switched off. It sets the time through /dev/power_on_alarm.
+
 config SAMSUNG_DC_VIBRATOR
 	tristate "Vibration motor on a GPIO for Samsung phones"
 	depends on OF && GPIOLIB
