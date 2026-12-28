@@ -616,6 +616,14 @@ config SEC_THERMISTOR
 	  To compile this driver as a module, choose M here: the module
 	  will be called sec_thermistor.
 
+config SEC_ARGOS
+	tristate "Processor speed for fast wifi on Samsung phones"
+	depends on CPU_FREQ && INTERCONNECT && OF
+	help
+	  Samsung's Android service argosd measures the throughput of wifi and
+	  writes it to /dev/network_throughput. Say Y or M to raise the
+	  frequencies of the processors when the network is fast.
+
 config SAMSUNG_DC_VIBRATOR
 	tristate "Vibration motor on a GPIO for Samsung phones"
 	depends on OF && GPIOLIB
