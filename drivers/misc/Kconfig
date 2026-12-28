@@ -587,6 +587,17 @@ config PKVM_SMC_FILTER
 
 	  Say N here unless you know what you are doing.
 
+config ET7XX_FP
+	tristate "Egis ET7xx optical fingerprint sensor, secure mode"
+	depends on OF && GPIOLIB && REGULATOR
+	help
+	  Power, reset and identification of the Egis fingerprint sensor
+	  behind the display of Samsung phones like the Galaxy A52. The
+	  images are read by the secure world. Provides /dev/esfp0.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called et7xx_fp.
+
 source "drivers/misc/c2port/Kconfig"
 source "drivers/misc/eeprom/Kconfig"
 source "drivers/misc/cb710/Kconfig"
