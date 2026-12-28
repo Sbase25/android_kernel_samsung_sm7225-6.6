@@ -10,7 +10,10 @@
 #include <linux/backlight.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
+#include <linux/kstrtox.h>
+#include <linux/lcd.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/regulator/consumer.h>
 
@@ -26,6 +29,34 @@
 
 #define AMS646YD01_MAX_BRIGHTNESS	1023
 
+/*
+ * High brightness mode, 425 to 800 nits. Samsung's user space counts these
+ * levels from 256 on.
+ */
+#define AMS646YD01_HBM_FIRST		256
+static const u16 ams646yd01_hbm_dbv[] = {
+	0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22,
+	24, 26, 28, 30, 32, 34, 36, 37, 38, 39, 40, 41,
+	42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
+	54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65,
+	66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77,
+	78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89,
+	90, 91, 92, 93, 95, 97, 99, 101, 103, 105, 107, 109,
+	111, 113, 115, 117, 119, 121, 123, 125, 127, 129, 131, 133,
+	135, 137, 139, 141, 143, 145, 147, 149, 151, 154, 157, 160,
+	163, 166, 168, 171, 174, 177, 180, 183, 186, 189, 192, 195,
+	198, 201, 204, 207, 210, 213, 216, 219, 222, 225, 228, 231,
+	234, 237, 240, 243, 246, 249, 252, 255, 258, 261, 264, 267,
+	270, 273, 276, 279, 282, 285, 288, 291, 294, 297, 300, 303,
+	306, 309, 312, 315, 318, 321, 324, 327, 330, 333, 336, 339,
+	342, 345, 348, 351, 354, 357, 360, 363, 366, 369, 372, 375,
+	378, 381, 384, 387, 390, 393, 396, 399, 402, 405, 408, 411,
+	414, 417, 420, 423, 426, 429, 432, 435, 438, 441, 444, 447,
+	450, 453, 456, 459, 462, 465, 468, 471, 474, 477, 480, 483,
+	486, 489, 492, 495, 498, 501, 504, 507, 510, 513, 516, 519,
+	522, 525, 528,
+};
+
 struct ams646yd01 {
 	struct drm_panel panel;
 	struct mipi_dsi_device *dsi;
@@ -33,8 +64,13 @@ struct ams646yd01 {
 	struct drm_dsc_config dsc;
 	struct regulator_bulk_data supplies[2];
 	struct gpio_desc *reset_gpio;
+	struct lcd_device *lcd;
+	/* serializes the command lists of the brightness and the finger mask */
+	struct mutex lock;
+	unsigned int mask_level;
 	bool enabled;
 	bool gamma_set;
+	bool mask_on;
 };
 
 static inline struct ams646yd01 *to_ams646yd01(struct drm_panel *panel)
@@ -191,7 +227,9 @@ static int ams646yd01_enable(struct drm_panel *panel)
 	}
 	mipi_dsi_dcs_write_seq(dsi, 0x9f, 0x5a, 0x5a);
 
+	mutex_lock(&ctx->lock);
 	ctx->enabled = true;
+	mutex_unlock(&ctx->lock);
 
 	return 0;
 }
@@ -201,7 +239,10 @@ static int ams646yd01_disable(struct drm_panel *panel)
 	struct ams646yd01 *ctx = to_ams646yd01(panel);
 	int ret;
 
+	mutex_lock(&ctx->lock);
 	ctx->enabled = false;
+	ctx->mask_on = false;
+	mutex_unlock(&ctx->lock);
 
 	ret = mipi_dsi_dcs_set_display_off(ctx->dsi);
 	if (ret < 0)
@@ -295,9 +336,12 @@ static const struct drm_panel_funcs ams646yd01_panel_funcs = {
 	.get_modes = ams646yd01_get_modes,
 };
 
-static int ams646yd01_write_brightness(struct ams646yd01 *ctx, u16 level)
+static int ams646yd01_write_brightness(struct ams646yd01 *ctx, u16 level, bool leave_mask)
 {
 	const u8 dbv[] = { MIPI_DCS_SET_DISPLAY_BRIGHTNESS, level >> 8, level & 0xff };
+	/* No smooth dimming while the finger mask goes away */
+	const u8 dimming[] = { 0x63, leave_mask ? 0x20 : 0x60 };
+	const u8 control[] = { MIPI_DCS_WRITE_CONTROL_DISPLAY, leave_mask ? 0x20 : 0x28 };
 	struct mipi_dsi_device *dsi = ctx->dsi;
 	int ret;
 
@@ -311,14 +355,20 @@ static int ams646yd01_write_brightness(struct ams646yd01 *ctx, u16 level)
 
 	mipi_dsi_dcs_write_seq(dsi, 0xf0, 0x5a, 0x5a);
 	mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x00, 0x91, 0x63);
-	mipi_dsi_dcs_write_seq(dsi, 0x63, 0x60);
+	ret = mipi_dsi_dcs_write_buffer(dsi, dimming, sizeof(dimming));
+	if (ret < 0)
+		return ret;
 	mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x02, 0x03, 0x63);
 	mipi_dsi_dcs_write_seq(dsi, 0x63, 0xf1, 0x07);
-	mipi_dsi_dcs_write_seq(dsi, MIPI_DCS_WRITE_CONTROL_DISPLAY, 0x28);
+	ret = mipi_dsi_dcs_write_buffer(dsi, control, sizeof(control));
+	if (ret < 0)
+		return ret;
 	ret = mipi_dsi_dcs_write_buffer(dsi, dbv, sizeof(dbv));
 	if (ret < 0)
 		return ret;
 	mipi_dsi_dcs_write_seq(dsi, 0xb5, 0x14);
+	if (leave_mask)
+		usleep_range(9000, 9500);
 	mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x02, 0x03, 0x63);
 	mipi_dsi_dcs_write_seq(dsi, 0x63, 0xf0, 0x00);
 	mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x00, 0x76, 0x63);
@@ -326,7 +376,55 @@ static int ams646yd01_write_brightness(struct ams646yd01 *ctx, u16 level)
 	mipi_dsi_dcs_write_seq(dsi, MIPI_DCS_WRITE_POWER_SAVE, 0x00);
 	mipi_dsi_dcs_write_seq(dsi, 0xf7, 0x0f);
 	mipi_dsi_dcs_write_seq(dsi, 0xf0, 0xa5, 0xa5);
-	ctx->gamma_set = true;
+	/* The next level brings the smooth dimming back */
+	ctx->gamma_set = !leave_mask;
+
+	return 0;
+}
+
+static int ams646yd01_write_hbm(struct ams646yd01 *ctx, unsigned int index)
+{
+	const u16 level = ams646yd01_hbm_dbv[index];
+	const u8 dbv[] = { MIPI_DCS_SET_DISPLAY_BRIGHTNESS, level >> 8, level & 0xff };
+	/* part of the frame in which the pixels are off */
+	const u16 off = index < 75 ? 400 - 5 * index : 24;
+	const u8 aor[] = { 0x63, 0x01, off >> 8, off & 0xff };
+	struct mipi_dsi_device *dsi = ctx->dsi;
+	int ret;
+
+	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
+	ctx->gamma_set = false;
+
+	/* One frame without smooth dimming comes first */
+	mipi_dsi_dcs_write_seq(dsi, 0xf0, 0x5a, 0x5a);
+	mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x00, 0x91, 0x63);
+	mipi_dsi_dcs_write_seq(dsi, 0x63, 0x20);
+	mipi_dsi_dcs_write_seq(dsi, MIPI_DCS_WRITE_CONTROL_DISPLAY, 0x20);
+	if (ams646yd01_is_60hz(ctx))
+		usleep_range(17000, 17500);
+	else
+		usleep_range(9000, 9500);
+	mipi_dsi_dcs_write_seq(dsi, 0xf7, 0x0f);
+
+	mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x00, 0x91, 0x63);
+	mipi_dsi_dcs_write_seq(dsi, 0x63, 0x20);
+	mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x02, 0x03, 0x63);
+	mipi_dsi_dcs_write_seq(dsi, 0x63, 0xf1, 0x00);
+	mipi_dsi_dcs_write_seq(dsi, MIPI_DCS_WRITE_CONTROL_DISPLAY, 0xe0);
+	ret = mipi_dsi_dcs_write_buffer(dsi, dbv, sizeof(dbv));
+	if (ret < 0)
+		return ret;
+	mipi_dsi_dcs_write_seq(dsi, 0xb5, 0x14);
+	usleep_range(9000, 9500);
+	mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x02, 0x03, 0x63);
+	mipi_dsi_dcs_write_seq(dsi, 0x63, 0xf0, 0x07);
+	mipi_dsi_dcs_write_seq(dsi, 0xb0, 0x00, 0x76, 0x63);
+	ret = mipi_dsi_dcs_write_buffer(dsi, aor, sizeof(aor));
+	if (ret < 0)
+		return ret;
+	mipi_dsi_dcs_write_seq(dsi, MIPI_DCS_WRITE_POWER_SAVE, 0x00);
+	mipi_dsi_dcs_write_seq(dsi, 0xf7, 0x0f);
+	mipi_dsi_dcs_write_seq(dsi, 0xf0, 0xa5, 0xa5);
 
 	return 0;
 }
@@ -334,12 +432,120 @@ static int ams646yd01_write_brightness(struct ams646yd01 *ctx, u16 level)
 static int ams646yd01_bl_update_status(struct backlight_device *bl)
 {
 	struct ams646yd01 *ctx = bl_get_data(bl);
+	int ret = 0;
 
-	if (!ctx->enabled)
-		return 0;
+	mutex_lock(&ctx->lock);
+	/* the level of the moment is written when the finger mask goes away */
+	if (ctx->enabled && !ctx->mask_on)
+		ret = ams646yd01_write_brightness(ctx, backlight_get_brightness(bl), false);
+	mutex_unlock(&ctx->lock);
 
-	return ams646yd01_write_brightness(ctx, backlight_get_brightness(bl));
+	return ret;
 }
+
+/*
+ * The optical fingerprint sensor needs the panel at a high brightness as long
+ * as the finger is on it. User space draws the light spot and darkens the
+ * rest.
+ */
+static int ams646yd01_set_mask(struct ams646yd01 *ctx, bool on)
+{
+	int ret = 0;
+
+	mutex_lock(&ctx->lock);
+	if (!ctx->enabled) {
+		ret = -ENODEV;
+	} else if (on != ctx->mask_on) {
+		if (on)
+			ret = ams646yd01_write_hbm(ctx, ctx->mask_level - AMS646YD01_HBM_FIRST);
+		else
+			ret = ams646yd01_write_brightness(ctx,
+							  backlight_get_brightness(ctx->panel.backlight),
+							  true);
+		/* it shows from the next frame on */
+		if (ams646yd01_is_60hz(ctx))
+			usleep_range(17000, 17500);
+		else
+			usleep_range(9000, 9500);
+		ctx->mask_on = on;
+	}
+	mutex_unlock(&ctx->lock);
+
+	sysfs_notify(&ctx->lcd->dev.kobj, NULL, "actual_mask_brightness");
+
+	return ret;
+}
+
+static ssize_t mask_brightness_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct ams646yd01 *ctx = lcd_get_data(to_lcd_device(dev));
+
+	return sysfs_emit(buf, "%u\n", ctx->mask_level);
+}
+
+static ssize_t mask_brightness_store(struct device *dev, struct device_attribute *attr,
+				     const char *buf, size_t count)
+{
+	struct ams646yd01 *ctx = lcd_get_data(to_lcd_device(dev));
+	unsigned int level;
+	int ret;
+
+	ret = kstrtouint(buf, 0, &level);
+	if (ret)
+		return ret;
+
+	mutex_lock(&ctx->lock);
+	ctx->mask_level = clamp_t(unsigned int, level, AMS646YD01_HBM_FIRST,
+				  AMS646YD01_HBM_FIRST + ARRAY_SIZE(ams646yd01_hbm_dbv) - 1);
+	mutex_unlock(&ctx->lock);
+
+	return count;
+}
+static DEVICE_ATTR_RW(mask_brightness);
+
+static ssize_t actual_mask_brightness_show(struct device *dev, struct device_attribute *attr,
+					   char *buf)
+{
+	struct ams646yd01 *ctx = lcd_get_data(to_lcd_device(dev));
+
+	return sysfs_emit(buf, "%u\n", READ_ONCE(ctx->mask_on) ? ctx->mask_level : 0);
+}
+static DEVICE_ATTR_RO(actual_mask_brightness);
+
+static ssize_t finger_mask_force_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct ams646yd01 *ctx = lcd_get_data(to_lcd_device(dev));
+
+	return sysfs_emit(buf, "%d\n", READ_ONCE(ctx->mask_on));
+}
+
+static ssize_t finger_mask_force_store(struct device *dev, struct device_attribute *attr,
+				       const char *buf, size_t count)
+{
+	struct ams646yd01 *ctx = lcd_get_data(to_lcd_device(dev));
+	bool on;
+	int ret;
+
+	ret = kstrtobool(buf, &on);
+	if (ret)
+		return ret;
+	ret = ams646yd01_set_mask(ctx, on);
+
+	return ret ?: count;
+}
+static DEVICE_ATTR_RW(finger_mask_force);
+
+static struct attribute *ams646yd01_lcd_attrs[] = {
+	&dev_attr_mask_brightness.attr,
+	&dev_attr_actual_mask_brightness.attr,
+	&dev_attr_finger_mask_force.attr,
+	NULL
+};
+ATTRIBUTE_GROUPS(ams646yd01_lcd);
+
+/* only for the name /sys/class/lcd/panel that Samsung's user space knows */
+static struct lcd_ops ams646yd01_lcd_ops = {
+};
 
 static const struct backlight_ops ams646yd01_bl_ops = {
 	.options = BL_CORE_SUSPENDRESUME,
@@ -376,6 +582,8 @@ static int ams646yd01_probe(struct mipi_dsi_device *dsi)
 				     "failed to get the reset gpio\n");
 
 	ctx->dsi = dsi;
+	mutex_init(&ctx->lock);
+	ctx->mask_level = AMS646YD01_HBM_FIRST + ARRAY_SIZE(ams646yd01_hbm_dbv) - 1;
 	mipi_dsi_set_drvdata(dsi, ctx);
 
 	dsi->lanes = 4;
@@ -404,6 +612,13 @@ static int ams646yd01_probe(struct mipi_dsi_device *dsi)
 	if (IS_ERR(ctx->panel.backlight))
 		return dev_err_probe(dev, PTR_ERR(ctx->panel.backlight),
 				     "failed to register the backlight\n");
+
+	ctx->lcd = devm_lcd_device_register(dev, "panel", dev, ctx, &ams646yd01_lcd_ops);
+	if (IS_ERR(ctx->lcd))
+		return dev_err_probe(dev, PTR_ERR(ctx->lcd), "failed to register the lcd device\n");
+	ret = device_add_groups(&ctx->lcd->dev, ams646yd01_lcd_groups);
+	if (ret < 0)
+		return dev_err_probe(dev, ret, "failed to add the finger mask files\n");
 
 	drm_panel_add(&ctx->panel);
 
