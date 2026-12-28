@@ -28,6 +28,7 @@
 		clocks = <&rpmhcc RPMH_CXO_CLK>,
 			 <&gcc GCC_VIDEO_AHB_CLK>;
 		clock-names = "bi_tcxo", "cfg_ahb_clk";
+		vdd_cx-supply = <&vdd_cx_level>;
 		#clock-cells = <1>;
 		#reset-cells = <1>;
 		#power-domain-cells = <1>;

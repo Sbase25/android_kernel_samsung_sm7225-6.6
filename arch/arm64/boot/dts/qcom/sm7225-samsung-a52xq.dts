@@ -501,7 +501,96 @@
 	};
 };
 
+/*
+ * The clock controllers raise the voltage before a clock goes faster
+ */
+&camcc {
+	vdd_cx-supply = <&vdd_cx_level>;
+	vdd_mx-supply = <&vdd_mx_level>;
+};
+
+&dispcc {
+	vdd_cx-supply = <&vdd_cx_level>;
+};
+
+&gcc {
+	vdd_cx-supply = <&vdd_cx_level>;
+	vdd_cx_ao-supply = <&vdd_cx_ao_level>;
+};
+
+&gpucc {
+	vdd_cx-supply = <&vdd_cx_level>;
+	vdd_mx-supply = <&vdd_mx_level>;
+};
+
+/* One microvolt is one RPMH_REGULATOR_LEVEL */
+&rpmhpd {
+	regulators {
+		vdd_cx_level: cx {
+			regulator-name = "vdd_cx";
+			regulator-min-microvolt = <0>;
+			regulator-max-microvolt = <RPMH_REGULATOR_LEVEL_TURBO_L1>;
+		};
+
+		vdd_cx_ao_level: cx_ao {
+			regulator-name = "vdd_cx_ao";
+			regulator-min-microvolt = <0>;
+			regulator-max-microvolt = <RPMH_REGULATOR_LEVEL_TURBO_L1>;
+		};
+
+		vdd_mx_level: mx {
+			regulator-name = "vdd_mx";
+			regulator-min-microvolt = <0>;
+			regulator-max-microvolt = <RPMH_REGULATOR_LEVEL_TURBO_L1>;
+		};
+	};
+};
+
+/*
+ * microSD card in the SIM tray
+ */
+&sdc2_off_state {
+	sd-cd-pins {
+		pins = "gpio94";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+};
+
+&sdc2_on_state {
+	sd-cd-pins {
+		pins = "gpio94";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+};
+
+&sdhc_2 {
+	vmmc-supply = <&vreg_l9e>;
+	vqmmc-supply = <&vreg_l6e>;
+
+	cd-gpios = <&tlmm 94 GPIO_ACTIVE_LOW>;
+
+	status = "okay";
+};
+
+/* Counters of the deepest sleep states of the chip */
+&soc {
+	sram@c3f0000 {
+		compatible = "qcom,rpmh-stats";
+		reg = <0 0x0c3f0000 0 0x400>;
+	};
+};
+
 &ufs_mem_hc {
+	interconnects = <&aggre1_noc MASTER_UFS_MEM QCOM_ICC_TAG_ALWAYS
+			 &clk_virt SLAVE_EBI_CH0 QCOM_ICC_TAG_ALWAYS>,
+			<&gem_noc MASTER_AMPSS_M0 QCOM_ICC_TAG_ACTIVE_ONLY
+			 &config_noc SLAVE_UFS_MEM_CFG QCOM_ICC_TAG_ACTIVE_ONLY>;
+	interconnect-names = "ufs-ddr", "cpu-ufs";
+
 	reset-gpios = <&tlmm 156 GPIO_ACTIVE_LOW>;
 
 	vcc-supply = <&vreg_l7e>;
