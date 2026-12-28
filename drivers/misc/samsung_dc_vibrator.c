@@ -12,9 +12,11 @@
 #include <linux/kstrtox.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
+#include <linux/notifier.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/pm_wakeup.h>
+#include <linux/samsung_dc_vibrator.h>
 #include <linux/slab.h>
 #include <linux/workqueue.h>
 
@@ -33,6 +35,20 @@ struct dc_vib {
 };
 
 static struct class *timed_output;
+static BLOCKING_NOTIFIER_HEAD(dc_vib_chain);
+
+/* The motion sensors must know when it is the motor that shakes them */
+int sec_vib_notifier_register(struct notifier_block *nb)
+{
+	return blocking_notifier_chain_register(&dc_vib_chain, nb);
+}
+EXPORT_SYMBOL_GPL(sec_vib_notifier_register);
+
+int sec_vib_notifier_unregister(struct notifier_block *nb)
+{
+	return blocking_notifier_chain_unregister(&dc_vib_chain, nb);
+}
+EXPORT_SYMBOL_GPL(sec_vib_notifier_unregister);
 
 static void dc_vib_off_work(struct work_struct *work)
 {
@@ -71,6 +87,7 @@ static ssize_t enable_store(struct device *dev, struct device_attribute *attr,
 			    const char *buf, size_t count)
 {
 	struct dc_vib *vib = dev_get_drvdata(dev);
+	struct vib_notifier_context context = {};
 	int ms, ret;
 
 	ret = kstrtoint(buf, 0, &ms);
@@ -89,6 +106,9 @@ static ssize_t enable_store(struct device *dev, struct device_attribute *attr,
 		__pm_relax(vib->ws);
 	}
 	mutex_unlock(&vib->lock);
+
+	context.timeout = ms;
+	blocking_notifier_call_chain(&dc_vib_chain, !!ms, &context);
 
 	return count;
 }
