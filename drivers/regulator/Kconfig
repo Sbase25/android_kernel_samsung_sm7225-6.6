@@ -1351,6 +1351,14 @@ config REGULATOR_S2MPA01
 	 This driver controls Samsung S2MPA01 voltage output regulator
 	 via I2C bus. S2MPA01 has 10 Bucks and 26 LDO outputs.
 
+config REGULATOR_PM_DOMAIN
+	tristate "Power domain as a regulator"
+	depends on OF && PM_GENERIC_DOMAINS
+	help
+	  The camera and video drivers of the Samsung Galaxy A52 5G expect a
+	  regulator for the power switch of their blocks. This driver gives
+	  them one that switches a power domain.
+
 config REGULATOR_S2MPB03
 	tristate "Samsung S2MPB03 camera voltage regulator"
 	depends on I2C && OF
