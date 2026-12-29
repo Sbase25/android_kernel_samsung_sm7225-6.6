@@ -17,6 +17,7 @@
 #include <linux/of.h>
 #include <linux/regulator/consumer.h>
 #include <linux/suspend.h>
+#include <linux/workqueue.h>
 
 #include <video/mipi_display.h>
 
@@ -98,6 +99,9 @@ struct ams646yd01 {
 	bool gamma_set;
 	bool mask_on;
 	bool low_power;
+	/* the level of the always-on display follows when the light is steady */
+	struct delayed_work level_work;
+	u8 level;
 	/* the always-on display stays lit while the system sleeps */
 	struct notifier_block pm_nb;
 	bool suspending;
@@ -504,7 +508,8 @@ static u8 ams646yd01_low_power_level(struct ams646yd01 *ctx)
 
 static int ams646yd01_write_low_power(struct ams646yd01 *ctx, bool on)
 {
-	const u8 control[] = { MIPI_DCS_WRITE_CONTROL_DISPLAY, ams646yd01_low_power_level(ctx) };
+	const u8 level = ams646yd01_low_power_level(ctx);
+	const u8 control[] = { MIPI_DCS_WRITE_CONTROL_DISPLAY, level };
 	struct mipi_dsi_device *dsi = ctx->dsi;
 	int ret;
 
@@ -539,8 +544,26 @@ static int ams646yd01_write_low_power(struct ams646yd01 *ctx, bool on)
 	mipi_dsi_dcs_write_seq(dsi, 0xf7, 0x0f);
 	mipi_dsi_dcs_write_seq(dsi, 0xf0, 0xa5, 0xa5);
 	ctx->gamma_set = false;
+	ctx->level = level;
 
 	return 0;
+}
+
+static void ams646yd01_level_work(struct work_struct *work)
+{
+	struct ams646yd01 *ctx = container_of(to_delayed_work(work),
+					      struct ams646yd01, level_work);
+
+	mutex_lock(&ctx->lock);
+	if (ctx->enabled && ctx->low_power && !ctx->mask_on && !ctx->suspending) {
+		const u8 control[] = { MIPI_DCS_WRITE_CONTROL_DISPLAY,
+				       ams646yd01_low_power_level(ctx) };
+
+		if (control[1] != ctx->level &&
+		    mipi_dsi_dcs_write_buffer(ctx->dsi, control, sizeof(control)) >= 0)
+			ctx->level = control[1];
+	}
+	mutex_unlock(&ctx->lock);
 }
 
 static int ams646yd01_set_low_power(struct ams646yd01 *ctx, bool on)
@@ -579,11 +602,12 @@ static int ams646yd01_bl_update_status(struct backlight_device *bl)
 		goto unlock;
 	/* the level of the moment is written when the finger mask goes away */
 	if (ctx->enabled && !ctx->mask_on && ctx->low_power) {
-		const u8 control[] = { MIPI_DCS_WRITE_CONTROL_DISPLAY,
-				       ams646yd01_low_power_level(ctx) };
-
-		ret = mipi_dsi_dcs_write_buffer(ctx->dsi, control, sizeof(control));
-		ret = min(ret, 0);
+		/*
+		 * Android fades in small steps, but there are only four levels
+		 * here. Skip the ones in between, they look like a flicker.
+		 */
+		mod_delayed_work(system_freezable_wq, &ctx->level_work,
+				 msecs_to_jiffies(2000));
 	} else if (ctx->enabled && !ctx->mask_on) {
 		ret = ams646yd01_write_brightness(ctx, backlight_get_brightness(bl), false);
 	}
@@ -758,6 +782,9 @@ static int ams646yd01_pm_notify(struct notifier_block *nb, unsigned long event, 
 		ctx->kept_on = false;
 		if (off)
 			ctx->low_power = false;
+		/* a new level may have been waiting while the system slept */
+		if (ctx->low_power)
+			mod_delayed_work(system_freezable_wq, &ctx->level_work, 0);
 	}
 	mutex_unlock(&ctx->lock);
 
@@ -793,6 +820,7 @@ static int ams646yd01_probe(struct mipi_dsi_device *dsi)
 
 	ctx->dsi = dsi;
 	mutex_init(&ctx->lock);
+	INIT_DELAYED_WORK(&ctx->level_work, ams646yd01_level_work);
 	ctx->mask_level = AMS646YD01_HBM_FIRST + ARRAY_SIZE(ams646yd01_hbm_dbv) - 1;
 	mipi_dsi_set_drvdata(dsi, ctx);
 
@@ -858,6 +886,7 @@ static void ams646yd01_remove(struct mipi_dsi_device *dsi)
 		dev_err(&dsi->dev, "failed to detach from the DSI host: %d\n", ret);
 
 	drm_panel_remove(&ctx->panel);
+	cancel_delayed_work_sync(&ctx->level_work);
 }
 
 static const struct of_device_id ams646yd01_of_match[] = {
