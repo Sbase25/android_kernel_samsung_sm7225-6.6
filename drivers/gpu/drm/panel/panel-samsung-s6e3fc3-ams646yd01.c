@@ -16,6 +16,7 @@
 #include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/regulator/consumer.h>
+#include <linux/suspend.h>
 
 #include <video/mipi_display.h>
 
@@ -97,6 +98,10 @@ struct ams646yd01 {
 	bool gamma_set;
 	bool mask_on;
 	bool low_power;
+	/* the always-on display stays lit while the system sleeps */
+	struct notifier_block pm_nb;
+	bool suspending;
+	bool kept_on;
 };
 
 static inline struct ams646yd01 *to_ams646yd01(struct drm_panel *panel)
@@ -219,6 +224,10 @@ static int ams646yd01_prepare(struct drm_panel *panel)
 	struct device *dev = &ctx->dsi->dev;
 	int ret;
 
+	/* still lit from before the system went to sleep */
+	if (ctx->kept_on)
+		return 0;
+
 	ret = regulator_bulk_enable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
 	if (ret < 0) {
 		dev_err(dev, "failed to enable regulators: %d\n", ret);
@@ -245,6 +254,15 @@ static int ams646yd01_enable(struct drm_panel *panel)
 	struct mipi_dsi_device *dsi = ctx->dsi;
 	int ret;
 
+	mutex_lock(&ctx->lock);
+	if (ctx->kept_on) {
+		ctx->kept_on = false;
+		ctx->enabled = true;
+		mutex_unlock(&ctx->lock);
+		return 0;
+	}
+	mutex_unlock(&ctx->lock);
+
 	mipi_dsi_dcs_write_seq(dsi, 0x9f, 0xa5, 0xa5);
 	ret = mipi_dsi_dcs_set_display_on(dsi);
 	if (ret < 0) {
@@ -266,7 +284,12 @@ static int ams646yd01_disable(struct drm_panel *panel)
 	int ret;
 
 	mutex_lock(&ctx->lock);
+	ctx->kept_on = ctx->suspending && ctx->enabled && ctx->low_power && !ctx->mask_on;
 	ctx->enabled = false;
+	if (ctx->kept_on) {
+		mutex_unlock(&ctx->lock);
+		return 0;
+	}
 	ctx->low_power = false;
 	ctx->mask_on = false;
 	mutex_unlock(&ctx->lock);
@@ -283,6 +306,10 @@ static int ams646yd01_unprepare(struct drm_panel *panel)
 {
 	struct ams646yd01 *ctx = to_ams646yd01(panel);
 	int ret;
+
+	/* the panel shows its own memory, it does not need the link */
+	if (ctx->kept_on)
+		return 0;
 
 	ret = mipi_dsi_dcs_enter_sleep_mode(ctx->dsi);
 	if (ret < 0)
@@ -547,6 +574,9 @@ static int ams646yd01_bl_update_status(struct backlight_device *bl)
 	int ret = 0;
 
 	mutex_lock(&ctx->lock);
+	/* the DRM core turns the backlight off before a panel that stays lit */
+	if (ctx->suspending && ctx->low_power)
+		goto unlock;
 	/* the level of the moment is written when the finger mask goes away */
 	if (ctx->enabled && !ctx->mask_on && ctx->low_power) {
 		const u8 control[] = { MIPI_DCS_WRITE_CONTROL_DISPLAY,
@@ -557,6 +587,7 @@ static int ams646yd01_bl_update_status(struct backlight_device *bl)
 	} else if (ctx->enabled && !ctx->mask_on) {
 		ret = ams646yd01_write_brightness(ctx, backlight_get_brightness(bl), false);
 	}
+unlock:
 	mutex_unlock(&ctx->lock);
 
 	return ret;
@@ -707,6 +738,37 @@ static const struct backlight_properties ams646yd01_bl_props = {
 	.max_brightness = AMS646YD01_MAX_BRIGHTNESS,
 };
 
+/*
+ * DRM turns the whole display off when the system goes to sleep. In the low
+ * power mode the panel refreshes itself, so it can go on showing the always-on
+ * display. These calls come before and after those of DRM.
+ */
+static int ams646yd01_pm_notify(struct notifier_block *nb, unsigned long event, void *data)
+{
+	struct ams646yd01 *ctx = container_of(nb, struct ams646yd01, pm_nb);
+	bool off = false;
+
+	mutex_lock(&ctx->lock);
+	if (event == PM_SUSPEND_PREPARE) {
+		ctx->suspending = true;
+	} else if (event == PM_POST_SUSPEND) {
+		ctx->suspending = false;
+		/* DRM did not turn the display on again */
+		off = ctx->kept_on;
+		ctx->kept_on = false;
+		if (off)
+			ctx->low_power = false;
+	}
+	mutex_unlock(&ctx->lock);
+
+	if (off) {
+		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+		regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
+	}
+
+	return NOTIFY_DONE;
+}
+
 static int ams646yd01_probe(struct mipi_dsi_device *dsi)
 {
 	struct device *dev = &dsi->dev;
@@ -776,6 +838,11 @@ static int ams646yd01_probe(struct mipi_dsi_device *dsi)
 		return dev_err_probe(dev, ret, "failed to attach to the DSI host\n");
 	}
 
+	ctx->pm_nb.notifier_call = ams646yd01_pm_notify;
+	ret = register_pm_notifier(&ctx->pm_nb);
+	if (ret)
+		dev_warn(dev, "the always-on display will go off during sleep: %d\n", ret);
+
 	return 0;
 }
 
@@ -783,6 +850,8 @@ static void ams646yd01_remove(struct mipi_dsi_device *dsi)
 {
 	struct ams646yd01 *ctx = mipi_dsi_get_drvdata(dsi);
 	int ret;
+
+	unregister_pm_notifier(&ctx->pm_nb);
 
 	ret = mipi_dsi_detach(dsi);
 	if (ret < 0)
