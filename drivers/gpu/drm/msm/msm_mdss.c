@@ -236,36 +236,18 @@ const struct msm_mdss_data *msm_mdss_get_mdss_data(struct device *dev)
 	return mdss->mdss_data;
 }
 
-static int msm_mdss_enable(struct msm_mdss *msm_mdss)
+/*
+ * The registers of the UBWC decoder need the AHB clock of the display clock
+ * controller. Not every device tree gives it to the MDSS node (SM6350 does
+ * not), and writes get lost without it. So the DPU, which always has that
+ * clock, calls this again once its own clocks run.
+ */
+void msm_mdss_setup_ubwc(struct device *dev)
 {
-	int ret;
+	struct msm_mdss *msm_mdss = dev ? dev_get_drvdata(dev) : NULL;
 
-	/*
-	 * Several components have AXI clocks that can only be turned on if
-	 * the interconnect is enabled (non-zero bandwidth). Let's make sure
-	 * that the interconnects are at least at a minimum amount.
-	 */
-	msm_mdss_icc_request_bw(msm_mdss, MIN_IB_BW);
-
-	if (msm_mdss->mdss_data && msm_mdss->mdss_data->reg_bus_bw)
-		icc_set_bw(msm_mdss->reg_bus_path, 0,
-			   msm_mdss->mdss_data->reg_bus_bw);
-	else
-		icc_set_bw(msm_mdss->reg_bus_path, 0,
-			   DEFAULT_REG_BW);
-
-	ret = clk_bulk_prepare_enable(msm_mdss->num_clocks, msm_mdss->clocks);
-	if (ret) {
-		dev_err(msm_mdss->dev, "clock enable failed, ret:%d\n", ret);
-		return ret;
-	}
-
-	/*
-	 * Register access requires MDSS_MDP_CLK, which is not enabled by the
-	 * mdss on mdp5 hardware. Skip it for now.
-	 */
-	if (msm_mdss->is_mdp5 || !msm_mdss->mdss_data)
-		return 0;
+	if (!msm_mdss || msm_mdss->is_mdp5 || !msm_mdss->mdss_data)
+		return;
 
 	/*
 	 * ubwc config is part of the "mdss" region which is not accessible
@@ -298,6 +280,40 @@ static int msm_mdss_enable(struct msm_mdss *msm_mdss)
 			readl_relaxed(msm_mdss->mmio + UBWC_DEC_HW_VERSION));
 		break;
 	}
+}
+
+static int msm_mdss_enable(struct msm_mdss *msm_mdss)
+{
+	int ret;
+
+	/*
+	 * Several components have AXI clocks that can only be turned on if
+	 * the interconnect is enabled (non-zero bandwidth). Let's make sure
+	 * that the interconnects are at least at a minimum amount.
+	 */
+	msm_mdss_icc_request_bw(msm_mdss, MIN_IB_BW);
+
+	if (msm_mdss->mdss_data && msm_mdss->mdss_data->reg_bus_bw)
+		icc_set_bw(msm_mdss->reg_bus_path, 0,
+			   msm_mdss->mdss_data->reg_bus_bw);
+	else
+		icc_set_bw(msm_mdss->reg_bus_path, 0,
+			   DEFAULT_REG_BW);
+
+	ret = clk_bulk_prepare_enable(msm_mdss->num_clocks, msm_mdss->clocks);
+	if (ret) {
+		dev_err(msm_mdss->dev, "clock enable failed, ret:%d\n", ret);
+		return ret;
+	}
+
+	/*
+	 * Register access requires MDSS_MDP_CLK, which is not enabled by the
+	 * mdss on mdp5 hardware. Skip it for now.
+	 */
+	if (msm_mdss->is_mdp5 || !msm_mdss->mdss_data)
+		return 0;
+
+	msm_mdss_setup_ubwc(msm_mdss->dev);
 
 	return ret;
 }

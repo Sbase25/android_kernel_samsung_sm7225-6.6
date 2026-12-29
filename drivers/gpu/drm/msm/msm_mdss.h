@@ -24,5 +24,6 @@ struct msm_mdss_data {
 #define UBWC_4_3 0x40030000
 
 const struct msm_mdss_data *msm_mdss_get_mdss_data(struct device *dev);
+void msm_mdss_setup_ubwc(struct device *dev);
 
 #endif /* __MSM_MDSS_H__ */
