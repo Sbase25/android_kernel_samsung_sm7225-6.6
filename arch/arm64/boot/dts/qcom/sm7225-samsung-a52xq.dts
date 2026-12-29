@@ -606,6 +606,13 @@
 	vccq2-max-microamp = <800000>;
 
 	status = "okay";
+
+	/*
+	 * The power of the host goes off during system sleep and takes the
+	 * encryption keys along. Only a link that was off gets a full start,
+	 * which loads them again.
+	 */
+	spm-level = <5>;
 };
 
 &ufs_mem_phy {
